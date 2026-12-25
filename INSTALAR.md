@@ -179,5 +179,5 @@ npx wrangler d1 delete clave-tracker
 | O Facebook diz que o app não está ativo | Quem está entrando não tem função no app. O dono dele adiciona em Funções do app |
 | O Facebook reclama de permissão não suportada | O app foi criado sem o caso de uso de anúncios. Adicione em Casos de uso ou crie outro app |
 | Faltou uma conta de anúncio | Adicionar perfil de novo e, na página da Meta, Editar configurações |
-| A venda não apareceu | Webhooks, Avisos recebidos. Se o aviso não está lá, o problema é no checkout. Se está com dúvida, aponte o campo certo ali mesmo |
+| A venda não apareceu | Webhooks, Avisos recebidos. Se o aviso não está lá, o checkout não mandou. Se está marcado para conferir, diga ali mesmo qual é o campo certo |
 | A visita não aparece | Aba Testes. O mais comum é faltar o site em sites liberados |
