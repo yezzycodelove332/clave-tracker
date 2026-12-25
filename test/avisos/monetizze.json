@@ -1,0 +1,126 @@
+{
+ "chave_unica": "e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+ "id": "entrega-monetizze-exemplo-001",
+ "data": "2026-07-22 10:16:30",
+ "codigo_venda": "a1b2c3d4e5f6a7b8c9d0",
+ "codigo_produto": "PPPBEXEMPLO",
+ "codigo_plano": "PPLQEXEMPLO",
+ "codigo_status": 2,
+ "produto": {
+  "codigo": "PPPBEXEMPLO",
+  "chave": "SKU-1234",
+  "nome": "Curso de Exemplo",
+  "categoria": "Educacional, Cursos Técnicos e Profissionalizantes"
+ },
+ "tipoPostback": {
+  "codigo": 2,
+  "descricao": "Produtor"
+ },
+ "tipoEvento": {
+  "codigo": 2,
+  "descricao": "Finalizada / Aprovada"
+ },
+ "venda": {
+  "plano": "PPLQEXEMPLO",
+  "codigo": "a1b2c3d4e5f6a7b8c9d0",
+  "dataInicio": "2026-07-22 10:15:00",
+  "dataFinalizada": "2026-07-22 10:16:30",
+  "meioPagamento": "visa",
+  "formaPagamento": "Cartão de crédito",
+  "garantiaRestante": 7,
+  "parcelas": 1,
+  "status": "Finalizada",
+  "valor": "97.00",
+  "quantidade": "1",
+  "valorRecebido": "77.60",
+  "moeda": "BRL",
+  "tipo_frete": 0,
+  "descr_tipo_frete": "",
+  "frete": "0.00",
+  "onebuyclick": 0,
+  "installment_rebate_amount": "0.00",
+  "venda_upsell": null,
+  "src": null,
+  "utm_source": "facebook",
+  "utm_medium": "cpc",
+  "utm_content": "criativo-01",
+  "utm_campaign": "campanha-julho",
+  "utm_term": "marketing-digital",
+  "gclid": "EXEMPLOgclid",
+  "cupom": null,
+  "linkBoleto": "",
+  "linha_digitavel": ""
+ },
+ "url_recuperacao": "https://checkout.exemplo.com.br/checkout/a1b2c3d4e5f6a7b8c9d0",
+ "plano": {
+  "codigo": "PPLQEXEMPLO",
+  "referencia": null,
+  "nome": "Plano Único",
+  "quantidade": "1",
+  "periodicidade": null,
+  "oferta": "Curso de Exemplo: [Afiliados] [Único]",
+  "sku": "SKU-PLANO-1234"
+ },
+ "order_bump": 0,
+ "produtor": {
+  "cnpj_cpf": "00.000.000/0001-00",
+  "nome": "Produtor Exemplo",
+  "email": "produtor@example.com"
+ },
+ "postback_evento": 2,
+ "ecommerce": false,
+ "comprador": {
+  "nome": "Comprador Exemplo",
+  "email": "comprador@example.com",
+  "data_nascimento": "1990-01-01",
+  "cnpj_cpf": "000.000.000-00",
+  "telefone": "11999990000",
+  "pais": "BR",
+  "cep": "01000-000",
+  "endereco": "Rua Exemplo",
+  "numero": "100",
+  "complemento": "Apto 10",
+  "bairro": "Centro",
+  "cidade": "São Paulo",
+  "estado": "SP"
+ },
+ "comissoes": [
+  {
+   "refAfiliado": "PPAEXEMPLO",
+   "nome": "Produtor Exemplo",
+   "email": "produtor@example.com",
+   "tipo_comissao": "Produtor",
+   "valor": "77.60",
+   "porcentagem": "80.00"
+  },
+  {
+   "refAfiliado": null,
+   "nome": "PerfectPay",
+   "email": null,
+   "tipo_comissao": "Sistema",
+   "valor": "19.40",
+   "porcentagem": "20.00"
+  }
+ ],
+ "produtos": [
+  {
+   "produto": {
+    "produto": "PPPBEXEMPLO",
+    "codPlano": "PPLQEXEMPLO",
+    "chave": "SKU-1234",
+    "nome": "Curso de Exemplo",
+    "descricao": "Descrição do produto de exemplo",
+    "plano": null,
+    "planoNome": "Plano Único",
+    "cupom": null,
+    "valor": "97.00",
+    "principal": 1,
+    "quantidade": 1,
+    "sku": "SKU-1234",
+    "skuPlano": "SKU-PLANO-1234"
+   }
+  }
+ ],
+ "rastreio": null,
+ "json": "{\"chave_unica\":\"e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2\",\"id\":\"entrega-monetizze-exemplo-001\",\"data\":\"2026-07-22 10:16:30\",\"codigo_venda\":\"a1b2c3d4e5f6a7b8c9d0\",\"codigo_produto\":\"PPPBEXEMPLO\",\"codigo_plano\":\"PPLQEXEMPLO\",\"codigo_status\":2,\"produto\":{\"codigo\":\"PPPBEXEMPLO\",\"chave\":\"SKU-1234\",\"nome\":\"Curso de Exemplo\",\"categoria\":\"Educacional, Cursos T\\u00e9cnicos e Profissionalizantes\"},\"tipoPostback\":{\"codigo\":2,\"descricao\":\"Produtor\"},\"tipoEvento\":{\"codigo\":2,\"descricao\":\"Finalizada \\/ Aprovada\"},\"venda\":{\"plano\":\"PPLQEXEMPLO\",\"codigo\":\"a1b2c3d4e5f6a7b8c9d0\",\"dataInicio\":\"2026-07-22 10:15:00\",\"dataFinalizada\":\"2026-07-22 10:16:30\",\"meioPagamento\":\"visa\",\"formaPagamento\":\"Cart\\u00e3o de cr\\u00e9dito\",\"garantiaRestante\":7,\"parcelas\":1,\"status\":\"Finalizada\",\"valor\":\"97.00\",\"quantidade\":\"1\",\"valorRecebido\":\"77.60\",\"moeda\":\"BRL\",\"tipo_frete\":0,\"descr_tipo_frete\":\"\",\"frete\":\"0.00\",\"onebuyclick\":0,\"installment_rebate_amount\":\"0.00\",\"venda_upsell\":null,\"src\":null,\"utm_source\":\"facebook\",\"utm_medium\":\"cpc\",\"utm_content\":\"criativo-01\",\"utm_campaign\":\"campanha-julho\",\"utm_term\":\"marketing-digital\",\"gclid\":\"EXEMPLOgclid\",\"cupom\":null,\"linkBoleto\":\"\",\"linha_digitavel\":\"\"},\"url_recuperacao\":\"https:\\/\\/checkout.exemplo.com.br\\/checkout\\/a1b2c3d4e5f6a7b8c9d0\",\"plano\":{\"codigo\":\"PPLQEXEMPLO\",\"referencia\":null,\"nome\":\"Plano \\u00danico\",\"quantidade\":\"1\",\"periodicidade\":null,\"oferta\":\"Curso de Exemplo: [Afiliados] [\\u00danico]\",\"sku\":\"SKU-PLANO-1234\"},\"order_bump\":0,\"produtor\":{\"cnpj_cpf\":\"00.000.000\\/0001-00\",\"nome\":\"Produtor Exemplo\",\"email\":\"produtor@example.com\"},\"postback_evento\":2,\"ecommerce\":false,\"comprador\":{\"nome\":\"Comprador Exemplo\",\"email\":\"comprador@example.com\",\"data_nascimento\":\"1990-01-01\",\"cnpj_cpf\":\"000.000.000-00\",\"telefone\":\"11999990000\",\"pais\":\"BR\",\"cep\":\"01000-000\",\"endereco\":\"Rua Exemplo\",\"numero\":\"100\",\"complemento\":\"Apto 10\",\"bairro\":\"Centro\",\"cidade\":\"S\\u00e3o Paulo\",\"estado\":\"SP\"},\"comissoes\":[{\"refAfiliado\":\"PPAEXEMPLO\",\"nome\":\"Produtor Exemplo\",\"email\":\"produtor@example.com\",\"tipo_comissao\":\"Produtor\",\"valor\":\"77.60\",\"porcentagem\":\"80.00\"},{\"refAfiliado\":null,\"nome\":\"PerfectPay\",\"email\":null,\"tipo_comissao\":\"Sistema\",\"valor\":\"19.40\",\"porcentagem\":\"20.00\"}],\"produtos\":[{\"produto\":{\"produto\":\"PPPBEXEMPLO\",\"codPlano\":\"PPLQEXEMPLO\",\"chave\":\"SKU-1234\",\"nome\":\"Curso de Exemplo\",\"descricao\":\"Descri\\u00e7\\u00e3o do produto de exemplo\",\"plano\":null,\"planoNome\":\"Plano \\u00danico\",\"cupom\":null,\"valor\":\"97.00\",\"principal\":1,\"quantidade\":1,\"sku\":\"SKU-1234\",\"skuPlano\":\"SKU-PLANO-1234\"}}],\"rastreio\":null}"
+}

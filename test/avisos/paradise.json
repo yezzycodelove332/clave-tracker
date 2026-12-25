@@ -1,0 +1,52 @@
+{
+ "transaction_id": "PARADISE_9X2A1B8C",
+ "external_id": "PEDIDO-2026-99881",
+ "store_reference": "PEDIDO-2026-99881",
+ "e2e_id": "E00416968202609131950A1B2C3D4E5F",
+ "status": "approved",
+ "raw_status": "APPROVED",
+ "amount": 1000,
+ "payment_method": "pix",
+ "customer": {
+  "name": "João da Silva",
+  "email": "joao.silva@exemplo.com",
+  "phone": "11999998888",
+  "document": "01234567890"
+ },
+ "payer": {
+  "name": "MARIA PAGADORA",
+  "document": "•••5648",
+  "document_type": "cpf",
+  "bank": {
+   "ispb": "00000000",
+   "name": "BANCO DO PAGADOR"
+  },
+  "branch": null,
+  "account": null
+ },
+ "address": {
+  "street": "Avenida Paulista",
+  "number": "1000",
+  "complement": "Apto 101, Bloco B",
+  "neighborhood": "Bela Vista",
+  "city": "São Paulo",
+  "state": "SP",
+  "zipcode": "01310-100"
+ },
+ "product": {
+  "name": "Produto Exemplo Premium",
+  "hash": "prod_a1b2c3d4e5"
+ },
+ "pix_code": "00020126580014br.gov.bcb.pix0136...6304ABCD",
+ "tracking": {
+  "utm_source": "meta",
+  "utm_campaign": "campanha_vendas_2026",
+  "utm_medium": "cpc",
+  "utm_content": "anuncio_video_01",
+  "utm_term": "feed_instagram",
+  "src": "src_rastreamento",
+  "sck": "sck_rastreamento"
+ },
+ "webhook_type": "transaction",
+ "timestamp": "2026-09-13 19:50:22"
+}

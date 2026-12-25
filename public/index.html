@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#1a1625" media="(max-width: 760px)">
+<meta name="theme-color" content="#09070e">
+<title>Clave Tracker</title>
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icone-192.png">
+<link rel="manifest" href="app.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="intro" class="intro" hidden aria-hidden="true">
+  <svg viewBox="0 0 120 120"><defs><linearGradient id="tinta-intro" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f08bff"/><stop offset=".5" stop-color="#9a1bff"/><stop offset="1" stop-color="#e45cff"/></linearGradient></defs>
+    <circle class="anel" cx="60" cy="60" r="52" pathLength="1"/><path class="subida" d="M34 75 51 56l13 11 23-26" pathLength="1"/></svg>
+  <img src="nome.webp" alt="" width="196" height="32">
+</div>
+<script src="intro.js"></script>
+<svg class="tintas" width="0" height="0" aria-hidden="true"><defs>
+  <linearGradient id="tinta"><stop stop-color="#6d28d9"/><stop offset=".45" stop-color="#a855f7"/><stop offset="1" stop-color="#e45cff"/></linearGradient>
+  <linearGradient id="tinta-pe" x2="0" y2="1"><stop stop-color="#d946ef"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
+  <linearGradient id="tinta-linha" gradientUnits="userSpaceOnUse" x1="0" x2="760"><stop stop-color="#7c3aed"/><stop offset=".5" stop-color="#a855f7"/><stop offset="1" stop-color="#e45cff"/></linearGradient>
+</defs></svg>
+<form id="entrada" class="entrada" hidden>
+  <img src="nome.webp" alt="Clave Tracker" width="180" height="29">
+  <label for="senha">Senha</label>
+  <input id="senha" type="password" autocomplete="current-password" required>
+  <button class="botao forte" type="submit">Entrar</button>
+  <p id="entrada-erro" class="erro" role="alert"></p>
+</form>
+
+<form id="criar" class="entrada" hidden>
+  <img src="nome.webp" alt="Clave Tracker" width="180" height="29">
+  <h1>Crie a senha do painel</h1>
+  <p class="fraco">É com ela que você entra no celular e no computador. Use pelo menos 8 letras ou números.</p>
+  <label for="nova">Senha</label>
+  <input id="nova" type="password" autocomplete="new-password" required>
+  <label for="repetida">Repita a senha</label>
+  <input id="repetida" type="password" autocomplete="new-password" required>
+  <label class="marcar"><input id="mostrar-senha" type="checkbox"> Mostrar a senha</label>
+  <button class="botao forte" type="submit">Criar senha e entrar</button>
+  <p id="criar-erro" class="erro" role="alert"></p>
+  <a href="/">Já criei a senha</a>
+</form>
+
+<div id="sistema" class="casca" hidden>
+  <aside class="lateral">
+    <div class="lateral-topo">
+      <a class="logo" id="logo" href="#geral/resumo"><img src="nome.webp" alt="Clave Tracker" width="104" height="17"></a>
+      <button id="fixar" class="fixar" type="button" aria-pressed="false"></button>
+    </div>
+    <button id="troca" class="troca" type="button" aria-haspopup="menu" aria-expanded="false"><span id="troca-nome">Geral</span></button>
+    <nav id="arvore" class="arvore" aria-label="Dashboards"></nav>
+    <nav id="menu" class="menu-pe" aria-label="Telas"></nav>
+  </aside>
+
+  <div class="conteudo">
+    <header class="titulo">
+      <h1 id="titulo">Dashboard</h1>
+      <button id="olho" class="icone" type="button" aria-pressed="false" aria-label="Esconder valores" title="Esconder valores"></button>
+      <div id="acoes-tela" class="acoes-tela"></div>
+      <a id="sino" class="icone sino" href="#geral/notificacoes" aria-label="Notificações" title="Notificações"></a>
+    </header>
+
+    <div id="avisos" class="avisos" role="status"></div>
+
+    <section id="barra" class="painel resumo" aria-label="Resumo e filtros">
+      <div class="resumo-topo">
+        <h2>Resumo</h2>
+        <span id="quando" class="fraco"></span>
+        <button id="atualizar" class="botao forte" type="button">Atualizar</button>
+      </div>
+      <div class="filtros">
+        <label>Período de Visualização
+          <select id="f-periodo">
+            <option value="hoje">Hoje</option><option value="ontem">Ontem</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option><option value="mes">Este mês</option><option value="passado">Mês passado</option><option value="tudo">Todo o período</option><option value="livre">Escolher datas</option>
+          </select>
+        </label>
+        <button id="mais-filtros" class="botao so-celular" type="button" aria-expanded="false">Filtros</button>
+        <label data-filtro="conta">Conta de Anúncio<select id="f-conta"></select></label>
+        <label data-filtro="fonte">Fonte de Tráfego<select id="f-fonte"></select></label>
+        <label data-filtro="plataforma">Plataforma<select id="f-plataforma"></select></label>
+        <label data-filtro="produto">Produto<select id="f-produto"></select></label>
+        <div id="datas" class="datas" hidden><button id="f-datas" class="data" type="button" title="Escolher as datas" aria-haspopup="dialog" aria-expanded="false"><span></span></button></div>
+      </div>
+      <label class="chave" id="chave-imposto" hidden><input id="imposto" type="checkbox" checked> Contar imposto do anúncio</label>
+    </section>
+
+    <main id="tela" tabindex="-1"></main>
+  </div>
+</div>
+<div id="recados" class="recados" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

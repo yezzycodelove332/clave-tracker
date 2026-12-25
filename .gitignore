@@ -1,0 +1,9 @@
+dados/
+node_modules/
+.wrangler/
+.dev.vars
+*.log
+wrangler.toml
+conferir/tmp/
+conferir/fotos/
+conferir/base.db*

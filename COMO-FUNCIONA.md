@@ -1,0 +1,101 @@
+# Como funciona por dentro
+
+Para quem vai mudar o código. JavaScript puro, sem framework e sem etapa de montagem: o que está em `src/` e `public/` é o que vai para o ar.
+
+## O caminho dos dados
+
+```text
+anúncio com UTM → página com t.js → checkout → webhook → banco → painel
+                       │                                  ↑
+                       └── visita e ida ao checkout ──────┤
+Meta Ads ── gasto, nomes e orçamento, a cada minuto ──────┘
+```
+
+Um programa só na Cloudflare (Worker) atende tudo: os arquivos do painel, a API, os webhooks, os eventos da página e a rotina de cada minuto. O banco é o D1, que é SQLite. No computador, `local-banco.mjs` imita o D1 com o SQLite do Node, e o mesmo código roda nos dois.
+
+## Peças
+
+| Onde | O quê |
+|---|---|
+| `src/worker.js` | Entrada na Cloudflare e rotina de cada minuto |
+| `src/app.js` | A porta. Público: `/e` (página), `/w/<código>` (webhook), `/api-credentials/orders` (API de vendas). Com senha: `/api/*` |
+| `src/banco.js` | Tabelas, mudanças de tabela e as funções que juntam consultas |
+| `src/acesso.js`, `src/cofre.js` | Senha, sessão e a cifra dos acessos guardados |
+| `src/webhooks.js` → `src/leitor.js` + `src/plataformas.js` → `src/vendas.js` | Aviso recebido, lido e guardado |
+| `src/pagina.js`, `src/site.js`, `public/t.js` | Script da página, sites liberados e a conferência da aba Testes |
+| `src/painel.js`, `src/dinheiro.js` | As contas das telas; imposto, taxa, custo e despesa |
+| `src/dashboards.js` | De quem é cada campanha, produto e venda |
+| `src/perfis.js`, `src/meta.js` | Quem dá acesso às contas; leitura da Meta |
+| `src/agir.js` | O único que muda algo na Meta |
+| `src/regras.js`, `src/avisar.js` | Regras automáticas; avisos no celular |
+| `src/pixel.js`, `src/pessoa.js`, `src/envio.js`, `src/conferir.js` | Pixel pelo servidor |
+| `src/tarefas.js` | O que atualizar em cada minuto e a limpeza da madrugada |
+| `public/` | Painel: `nucleo.js` (estado e API), `app.js` (menu e filtros), `base.js` (peças), `telas/` |
+| `instalar.mjs`, `nuvem.mjs`, `guardados.mjs` | Instalador e o que fica no computador |
+| `local.mjs`, `exemplo.mjs` | Painel no computador e os dados inventados |
+
+## Regras de conta
+
+- Dinheiro em centavos de real; porcentagem em fração; dia e hora fixos em UTC−3. A venda conta no dia em que o pedido foi criado.
+- Líquido da venda = o que o checkout diz que a pessoa recebe, menos imposto, taxas e custo do produto. Custo do anúncio = gasto + imposto da conta de anúncio.
+- Lucro = líquido − custo do anúncio − despesas. Margem = lucro ÷ líquido. ROAS = líquido ÷ custo do anúncio. CPA = custo do anúncio ÷ aprovadas. ARPU = líquido ÷ aprovadas.
+- Funil sobre cliques no link. Pendentes incluem expiradas.
+- Order bump que chega como pedido separado soma dinheiro, mas é uma compra só (`grupo`).
+- Dólar: cotação oficial do Banco Central. Ele recusa pedido que sai da Cloudflare, então lá ela vem pela BrasilAPI, e a de hoje pelo Banco Central Europeu (frankfurter.dev). No dia seguinte a oficial passa por cima.
+- Orçamento fica no banco na moeda da conta. Tela e regras só falam em real: a conversão é feita na leitura e desfeita no envio.
+
+## De quem é cada coisa
+
+- **Campanha:** é da dashboard que tem a conta e a palavra no nome. Sem palavra, a conta inteira.
+- **Venda:** vale a dashboard do webhook, senão a da campanha, senão a do produto. Sem nenhuma, conta só na Geral.
+- **Origem da venda** (`via`): `utm`; `clique` (o checkout devolveu o código do visitante, no `sck`); `provavel` (um único visitante possível em 30 minutos, e nunca vai para o pixel); `manual`.
+- **Integrações por dashboard:** o perfil do Facebook é guardado uma vez e ligado às dashboards que o usam (`dashboards.perfis`). Webhook, site e pixel levam `dash_id`; vazio quer dizer que servem a todas.
+
+## Vendas
+
+- O leitor conhece o formato de cada plataforma por três níveis: conferido na documentação oficial, conhecido (a primeira venda confirma) e automático (pelo nome dos campos). O que não dá para entender fica em Webhooks para conferir; nada é chutado.
+- O aviso bruto fica 15 dias e pode ser relido.
+- Teste nunca vira venda nem passa pelo pixel: e-mail de teste, webhook em modo teste ou o pedido de mentira do botão de testar.
+- O "recebido" (200) só sai depois de a venda estar guardada.
+
+Plataforma nova: entra na lista de `src/plataformas.js`. Se ela tem formato próprio, diga os campos em `DICAS` e guarde um aviso de exemplo, com gente inventada, em `test/avisos/`.
+
+## Perfis da Meta
+
+- O botão sorteia um código, manda para o Facebook e confere o mesmo código na volta. Ele vale 10 minutos e uma vez.
+- O acesso curto é trocado pelo longo, de uns 60 dias. A mesma pessoa de novo renova o perfil, em vez de criar outro.
+- Acesso e chave do app ficam cifrados com `SEGREDO`, que é da instalação. Nunca voltam para a tela.
+- `META_TOKEN` é opcional: um acesso principal que não vence, de usuário do sistema. Quem quiser aponta o arquivo em `acesso_meta`, no `dados/instalacao.json`, e roda `node instalar.mjs meta`.
+
+## Pixel
+
+Três modos: desligado, ensaio (monta e mostra, não envia) e ligado. Todo pixel nasce em ensaio, e ligar pede confirmação.
+
+- Uma compra por pedido, com o mesmo código no navegador e no servidor: a Meta junta os dois em um.
+- Dados da pessoa são conferidos e cifrados (SHA-256) antes de guardar.
+- As travas estão em `TRAVAS`, em `src/envio.js`. Não vão: venda desfeita, mais de 7 dias, sem valor, moeda desconhecida, evento anônimo. Esperam alguém conferir: valor em dúvida ou fora do normal, venda repetida e outra ferramenta mandando para o mesmo pixel.
+- O código de teste da Meta não é ensaio: evento de teste conta como real.
+
+## Caber no plano grátis
+
+| Limite | Uso medido em dezembro de 2026 |
+|---|---|
+| 50 consultas por chamada | No máximo 32 |
+| 5 milhões de linhas lidas por dia | Minuto comum 10; painel do dia 1.900; 30 dias 10 mil; ano inteiro 106 mil; aviso de venda até 511 |
+| 100 mil linhas gravadas por dia | Venda 26; ida ao checkout 11; visita umas 12, com pixel |
+| 10 ms de processador por pedido | Visita 1 a 7; aviso de venda média 8; telas 2 a 4 |
+
+- Cada ida ao banco custa perto de 1 ms de processador. `juntas(db, […])` leva vários comandos em uma ida, na ordem, e tudo ou nada. `linhas()` pedidas no mesmo instante vão juntas sozinhas.
+- Acima de 3 milhões de linhas lidas no dia, a tela para de se atualizar sozinha. Venda continua entrando.
+- Armadilhas: `WHERE ?1 IS NULL OR id = ?1` ignora o índice; `GROUP BY grupo` varre a tabela (use `+grupo`); `Intl` e `toLocale*` gastam 18 ms ao ligar.
+
+## Tela
+
+- Arrumação do Resumo: `{computador: […], celular: […]}`, cada item `"id:largura"`, de 2 a 12 colunas. Vazio vale a de fábrica (`DE_FABRICA`, em `telas/resumo.js`). Peça nova entra em `CARTOES` ou `QUADROS`, no mesmo arquivo.
+- Aba aberta percebe versão nova e pede para atualizar.
+- `:hover` só dentro de `@media (hover: hover)`, senão gruda depois do toque. Campo com letra menor que 16 px faz o iPhone dar zoom.
+- Não há filtro por hora de propósito: o gasto por hora só existe por campanha, e cortar só as vendas daria lucro errado.
+
+## Testar
+
+`npm test` roda tudo em segundos, sem internet: usa um banco na memória e respostas inventadas da Meta, dos checkouts e da Cloudflare. `node local.mjs --exemplo` abre o painel cheio, com uma Meta de mentira que aceita ligar, pausar e mudar orçamento.

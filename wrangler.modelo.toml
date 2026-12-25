@@ -1,0 +1,31 @@
+# Molde da publicação na Cloudflare. O instalar.mjs preenche os nomes entre chaves e escreve o wrangler.toml, que não vai para o GitHub.
+# Mude aqui, e não no wrangler.toml. A senha do painel e os segredos nunca entram neste arquivo.
+name = "{{painel}}"
+account_id = "{{conta}}"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+# Sem [placement] de propósito: com o programa fixado ao lado do banco (Estados Unidos), até os arquivos do painel iam e voltavam de lá.
+# Medido em 25/12/2026, do Brasil: arquivo 311 → 38 ms, resposta da API 373 → 183 ms.
+
+[assets]
+directory = "public"
+
+[triggers]
+crons = ["* * * * *"]
+
+# Diz qual versão está no ar: a tela aberta percebe quando sai uma nova.
+[version_metadata]
+binding = "VERSAO"
+
+# Guarda por 3 dias só os erros que o programa escreve. Sem o registro de cada visita.
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "clave-tracker"
+database_id = "{{banco}}"

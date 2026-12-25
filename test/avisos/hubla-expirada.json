@@ -1,0 +1,160 @@
+{
+ "type": "invoice.expired",
+ "event": {
+  "product": {
+   "id": "inAVzweR0QYw5y03K5mq",
+   "name": "Integrações com Webhook 2.0"
+  },
+  "products": [
+   {
+    "id": "inAVzweR0QYw5y03K5mq",
+    "name": "Integrações com Webhook 2.0",
+    "offers": [
+     {
+      "id": "inAVzweR0QYw5y03K5mq",
+      "name": "Principal",
+      "cohorts": [
+       {
+        "id": "3a96c85e-cf82-4236-b242-7431f405c521"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "invoice": {
+   "id": "7614b1bb-1d1a-43ba-890c-50d74216eb56",
+   "orderId": "c1f0a5d2-9b64-4f1e-8a77-5c2f0d3b7e19",
+   "parentInvoiceId": "b2a7c4e8-3d51-4c9a-9f16-8e0d5a2b6c31",
+   "childInvoiceIds": [],
+   "subscriptionId": "d7ab5027-5bca-476c-ac29-68f1359ee6ca",
+   "sellerId": "onVILjt4hEhXIdCrvCXBUpcBuvk2",
+   "payerId": "J0kmLJmCj1TO4m3pqW0GDlEjROQ2",
+   "payer": {
+    "id": "J0kmLJmCj1TO4m3pqW0GDlEjROQ2",
+    "firstName": "John",
+    "lastName": "Doe",
+    "document": "12345678000190",
+    "email": "johndoe.payer@example.com",
+    "phone": "+5511999999999"
+   },
+   "installments": 1,
+   "paymentMethod": "pix",
+   "currency": "BRL",
+   "type": "sell",
+   "status": "overdue",
+   "statusAt": [
+    {
+     "status": "unpaid",
+     "when": "2024-03-28T20:35:22.671Z"
+    },
+    {
+     "status": "overdue",
+     "when": "2024-03-29T20:35:33.512Z"
+    }
+   ],
+   "coupon": {
+    "code": "VIP50OFF"
+   },
+   "paymentUrl": "https://invoice.hubla.com.br/b2a7c4e8-3d51-4c9a-9f16-8e0d5a2b6c31",
+   "amount": {
+    "subtotalCents": 120000,
+    "subtotal": 1200,
+    "discountCents": 24000,
+    "discount": 240,
+    "prorataCents": 0,
+    "prorata": 0,
+    "installmentFeeCents": 16320,
+    "installmentFee": 163.2,
+    "totalCents": 112320,
+    "total": 1123.2
+   },
+   "receivers": [
+    {
+     "id": "platform-identity",
+     "name": "Hubla Tecnologia LTDA",
+     "email": "platform@example.com",
+     "phone": "+5511999999999",
+     "role": "platform",
+     "paysForFees": false,
+     "totalCents": 25778,
+     "currency": "BRL"
+    },
+    {
+     "id": "onVILjt4hEhXIdCrvCXBUpcBuvk2",
+     "name": "Pessoa Afiliada",
+     "email": "afiliada@example.com",
+     "phone": "+5511999999999",
+     "role": "seller",
+     "paysForFees": true,
+     "totalCents": 86542,
+     "currency": "BRL"
+    }
+   ],
+   "paymentSession": {
+    "ip": "220.172.165.140",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
+    "url": "https://pay.hubla.com.br/inAVzweR0QYw5y03K5mq?utm_source=email&src=newsletter&sck=lista-quente",
+    "utm": {
+     "source": "email",
+     "medium": "active-campaign",
+     "campaign": "[LEAD][QUENTE][24][MAR]",
+     "content": "2024032812H",
+     "term": "PROMO10OFF"
+    },
+    "cookies": {
+     "fbp": "fb.1.1711657200000.1234567890",
+     "fbclid": "IwAR1exampleFbclid",
+     "gclid": "CjwKCAjwexampleGclid",
+     "hbId": "3f0c1d2e-4b5a-4789-a0b1-c2d3e4f5a6b7",
+     "gbraid": "0AAAAAexampleGbraid",
+     "ttclid": "E.C.P.exampleTtclid",
+     "ttp": "2f1b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d"
+    },
+    "params": {
+     "src": "newsletter",
+     "sck": "lista-quente"
+    }
+   },
+   "billingAddress": {
+    "countryCode": "BR",
+    "state": "São Paulo",
+    "city": "São Paulo",
+    "neighborhood": "Bela Vista",
+    "street": "Av. Paulista",
+    "complement": "MASP",
+    "number": "1578",
+    "postalCode": "01310-200"
+   },
+   "smartInstallment": {
+    "cycleId": "9c8b7a6d-5e4f-4210-9876-5a4b3c2d1e0f",
+    "cycleType": "recovery",
+    "sourceInvoiceId": "ID da invoice que gerou o parcelamento inteligente",
+    "installment": 1,
+    "installments": 12
+   },
+   "saleDate": "2024-03-28T20:35:22.671Z",
+   "dueDate": "2024-03-28T20:35:16.350Z",
+   "createdAt": "2024-03-28T20:35:22.671Z",
+   "modifiedAt": "2024-03-29T20:35:33.512Z",
+   "version": 6
+  },
+  "subscriptions": [
+   {
+    "id": "d7ab5027-5bca-476c-ac29-68f1359ee6ca",
+    "type": "one_time",
+    "billingCycleMonths": 1,
+    "quantity": 1
+   }
+  ],
+  "user": {
+   "id": "J0kmLJmCj1TO4m3pqW0GDlEjROQ2",
+   "firstName": "John",
+   "lastName": "Doe",
+   "document": "12345678900",
+   "email": "johndoe.user@example.com",
+   "phone": "+5511999999999"
+  }
+ },
+ "version": "2.0.0"
+}

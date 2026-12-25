@@ -1,0 +1,16 @@
+{
+  "name": "clave-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Painel de vendas e de anúncios do Meta Ads, na sua conta grátis da Cloudflare",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "instalar": "node instalar.mjs",
+    "senha": "node instalar.mjs senha",
+    "exemplo": "node local.mjs --exemplo --abrir",
+    "start": "node local.mjs --abrir",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "devDependencies": { "wrangler": "4.173.1" }
+}

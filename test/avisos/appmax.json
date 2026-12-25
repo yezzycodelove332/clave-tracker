@@ -1,0 +1,40 @@
+{
+ "id": 99042,
+ "customer_id": 17,
+ "status": "aprovado",
+ "payment_type": "CreditCard",
+ "card_brand": "Visa",
+ "installments": 12,
+ "total_products": 242.03,
+ "freight_value": 39.99,
+ "freight_type": "PAC",
+ "discount": 0,
+ "interest": 57.97,
+ "total": 339.99,
+ "paid_at": "2026-10-01 15:02:52",
+ "created_at": "2026-10-01 15:02:36",
+ "origin": "API",
+ "customer": {
+  "id": 17,
+  "firstname": "Maria",
+  "lastname": "Silva",
+  "email": "maria@exemplo.com",
+  "document_number": "00000000000"
+ },
+ "bundles": [
+  {
+   "id": 23,
+   "name": "Livro de receitas",
+   "products": [
+    {
+     "sku": "9000010",
+     "name": "Livro de receitas",
+     "price": "121.02",
+     "quantity": 2
+    }
+   ]
+  }
+ ],
+ "company_name": "Minha Loja",
+ "issuer_message": null
+}
