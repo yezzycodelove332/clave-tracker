@@ -77,7 +77,6 @@ export async function montarExemplo(db, agora) {
   const horta = (await pedir('/api/dashboards', { nome: 'Horta em Casa', contas: [REAL, DOLAR], palavras: ['horta'] }, inicio)).id;
   await pedir('/api/webhooks', { nome: 'Vendas', plataforma: 'wiven' }, inicio);
   const chave = new URL((await pedir('/api/webhooks')).webhooks[0].endereco).pathname;
-  await pedir('/api/sites', { site: 'loja-exemplo.com.br' });
   await pedir('/api/taxas', { nome: 'Imposto da nota', tipo: 'imposto', pct: 6 });
   await pedir('/api/despesas', { nome: 'Edição de vídeo', categoria: 'Criativos', valor: 24000, dia: dias.at(-20), mensal: true, dash_id: bordado });
   await pedir('/api/metas', { tipo: 'lucro', valor: 30000, dias: 30 });
@@ -133,11 +132,12 @@ export async function montarExemplo(db, agora) {
       transaction: { id: 'parado' + n, status: 'PENDING', paymentMethod: 'PIX', amount: oferta.preco, commissionAmount: Math.round((oferta.preco * 0.945 - 1) * 100) / 100, currency: 'BRL', createdAt: new Date(em).toISOString() } }, em);
   }
 
-  // Quem passou pela página nos últimos dois dias
+  // Quem passou pela página nos últimos dois dias, cada oferta com o código dela
+  const codigos = Object.fromEntries((await pedir('/api/inicio')).dashboards.map((d) => [d.id === bordado ? 'bordado' : 'horta', d.codigo]));
   let visita = 0;
   for (const dia of dias.slice(-2)) for (const a of anuncios) for (let i = 0; i < 9; i++) {
     const quando = Date.parse(dia + 'T00:00:00-03:00') + Math.floor((dia === hoje ? agoraNoDia : 1) * acaso() * DIA);
-    const quem = { v: `visitante-${String(++visita).padStart(5, '0')}`, p: OFERTAS[a.oferta].pagina, m: Number(acaso() < 0.9), u: { utm_source: 'FB', utm_campaign: `${a.nomes.campanha}|${a.campanha}`, utm_medium: `${a.nomes.conjunto}|${a.conjunto}`, utm_content: `${a.nomes.anuncio}|${a.anuncio}` } };
+    const quem = { c: codigos[a.oferta], v: `visitante-${String(++visita).padStart(5, '0')}`, p: OFERTAS[a.oferta].pagina, m: Number(acaso() < 0.9), u: { utm_source: 'FB', utm_campaign: `${a.nomes.campanha}|${a.campanha}`, utm_medium: `${a.nomes.conjunto}|${a.conjunto}`, utm_content: `${a.nomes.anuncio}|${a.anuncio}` } };
     const mandar = (t, em, mais = {}) => pedir('/e', { id: `evento-${t}-${visita}`, t, ...quem, ...mais }, em, { origin: SITE, 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' });
     await mandar('visita', quando);
     if (acaso() < 0.3 && quando + 60e3 < agora) await mandar('ic', quando + 60e3, { o: OFERTAS[a.oferta].codigo, b: 'Quero o meu' });

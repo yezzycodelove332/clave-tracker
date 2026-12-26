@@ -14,6 +14,26 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="app.css">
+<link rel="modulepreload" href="app.js">
+<link rel="modulepreload" href="base.js">
+<link rel="modulepreload" href="nucleo.js">
+<link rel="modulepreload" href="calendario.js">
+<link rel="modulepreload" href="som.js">
+<link rel="modulepreload" href="graficos.js">
+<link rel="modulepreload" href="organizar.js">
+<link rel="modulepreload" href="arrastar.js">
+<link rel="modulepreload" href="telas/campanhas.js">
+<link rel="modulepreload" href="telas/dashboards.js">
+<link rel="modulepreload" href="telas/dinheiro.js">
+<link rel="modulepreload" href="telas/editar.js">
+<link rel="modulepreload" href="telas/integracoes.js">
+<link rel="modulepreload" href="telas/notificacoes.js">
+<link rel="modulepreload" href="telas/pixel.js">
+<link rel="modulepreload" href="telas/regras.js">
+<link rel="modulepreload" href="telas/relatorios.js">
+<link rel="modulepreload" href="telas/resumo.js">
+<link rel="modulepreload" href="telas/vendas.js">
+<link rel="modulepreload" href="telas/webhooks.js">
 </head>
 <body>
 <div id="intro" class="intro" hidden aria-hidden="true">
@@ -83,7 +103,7 @@
           </select>
         </label>
         <button id="mais-filtros" class="botao so-celular" type="button" aria-expanded="false">Filtros</button>
-        <label data-filtro="conta">Conta de Anúncio<select id="f-conta"></select></label>
+        <label data-filtro="conta">Conta de Anúncio<button id="f-conta" class="data" type="button" value="" aria-haspopup="menu" aria-expanded="false"><span></span></button></label>
         <label data-filtro="fonte">Fonte de Tráfego<select id="f-fonte"></select></label>
         <label data-filtro="plataforma">Plataforma<select id="f-plataforma"></select></label>
         <label data-filtro="produto">Produto<select id="f-produto"></select></label>

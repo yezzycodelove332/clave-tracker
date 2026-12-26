@@ -1,5 +1,5 @@
 import { $, api, campo, el, escolha, fazer, horaCerta, icone, lembrar, marcar, recado, vazio } from '../base.js';
-import { app, est } from '../nucleo.js';
+import { app, est, nomeDaDash } from '../nucleo.js';
 import { somEscolhido, SONS, tocar } from '../som.js';
 
 const TIPO = { paga: 'vendas', venda: 'vendas', regra: 'regras', relatorio: 'relatorios', teste: 'notificacoes' };
@@ -40,6 +40,10 @@ export async function telaNotificacoes() {
     const guardar = fazer(async () => { await api('notificacoes', p); recado('Salvo.'); });
     const opcao = (k, nome) => marcar(nome, p[k], (sim) => { p[k] = sim; guardar(); });
     const lista = (k, opcoes) => escolha(opcoes, p[k], { onchange: (ev) => { p[k] = ev.target.value; guardar(); } });
+    // Todas marcadas fica guardado como "todas": a dashboard que você criar depois também avisa.
+    const ids = ['geral', ...est.inicio.dashboards.map((d) => d.id)];
+    const marcadas = new Set(p.dashboards ?? ids);
+    const daDash = (id) => marcar(nomeDaDash(id), marcadas.has(id), (sim) => { if (sim) marcadas.add(id); else marcadas.delete(id); p.dashboards = ids.every((x) => marcadas.has(x)) ? null : ids.filter((x) => marcadas.has(x)); guardar(); });
     const ligado = aqui && r.aparelhos.some((a) => a.endereco === aqui.endpoint);
     const ligar = fazer(async () => {
       if (!('PushManager' in window) || !('serviceWorker' in navigator)) throw new Error(/iPhone|iPad/.test(navigator.userAgent) ? 'No iPhone: toque em Compartilhar, Adicionar à Tela de Início, e abra por lá.' : 'Este navegador não aceita avisos.');
@@ -62,6 +66,7 @@ export async function telaNotificacoes() {
           el('div', { class: 'linha-form' }, ligado ? null : el('button', { class: 'botao forte', type: 'button', onclick: ligar }, 'Receber neste aparelho'), el('button', { class: 'botao', type: 'button', onclick: fazer(async () => { await api('notificacoes/teste', {}); await app.perguntar(); await app.reiniciar(); }) }, 'Mandar um teste')),
           est.inicio.local ? el('p', { class: 'fraco' }, 'Para o celular, a Clave Tracker precisa estar publicada. Por enquanto dá para receber só neste computador.') : null), cartaoDoSom(),
         el('section', { class: 'painel passo' }, el('h2', {}, 'Avisar quando'), opcao('paga', 'Venda aprovada'), opcao('pendente', 'Pix ou boleto gerado'), opcao('devolvida', 'Reembolso ou chargeback'),
+          ids.length > 1 ? [el('h3', {}, 'De quais dashboards'), el('div', { class: 'grupo', role: 'group', 'aria-label': 'Dashboards que avisam' }, ids.map(daDash)), el('p', { class: 'fraco' }, `Cada venda avisa uma vez, com o nome da dashboard dela. Para todas chegarem como ${nomeDaDash('geral')}, deixe só ${nomeDaDash('geral')} marcada.`)] : null,
           el('h3', {}, 'Mostrar no aviso'), campo('Valor', lista('valor', [['bruto', 'O que o cliente pagou'], ['liquido', 'O que cai para você'], ['esconder', 'Não mostrar']])), opcao('dashboard', 'Nome da dashboard'), opcao('produto', 'Produto'), opcao('campanha', 'Campanha')),
         el('section', { class: 'painel passo' }, el('h2', {}, 'Resumo do dia'), el('p', { class: 'fraco' }, 'Escolha os horários. Vazio não manda.'), el('div', { class: 'horas', role: 'group', 'aria-label': 'Horários do resumo' }, Array.from({ length: 24 }, (_, h) => el('button', { type: 'button', 'aria-pressed': String(p.horas.includes(h)), onclick: (ev) => { p.horas = p.horas.includes(h) ? p.horas.filter((x) => x !== h) : [...p.horas, h]; ev.currentTarget.setAttribute('aria-pressed', String(p.horas.includes(h))); guardar(); } }, `${h}h`))),
           campo('O que mandar', lista('relatorio', [['curto', 'Líquido, gasto e lucro'], ['completo', 'Completo, com vendas, ROAS, CPA e IC'], ['dashboards', 'Lucro de cada dashboard']]))))));

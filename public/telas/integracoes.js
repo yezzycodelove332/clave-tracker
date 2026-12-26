@@ -1,6 +1,6 @@
-import { $, api, campo, chavinha, confirmar, copiavel, diaDoMs, diaInteiro, el, escolha, fazer, icone, janela, menu, NA_META, pilulas, plural, recado, vazio } from '../base.js';
-import { app, dashAtual, est, naGeral, paraDash, rota, salvar, soDela } from '../nucleo.js';
-import { abaPixel, abaTestes } from './pixel.js';
+import { $, api, campo, chavinha, conferido, confirmar, copiar, copiavel, diaDoMs, diaInteiro, el, fazer, horaCerta, icone, janela, menu, NA_META, num, pilulas, plural, recado, vazio } from '../base.js';
+import { app, dashAtual, est, naGeral, nomeDaDash, paginaDe, rota, salvar, soDela } from '../nucleo.js';
+import { abaPixel, abaTestes, contaIc, dizerIc, estorvo, mudarIc, TIRE } from './pixel.js';
 import { abaWebhooks } from './webhooks.js';
 
 const ABAS = { anuncios: ['Meta Ads', abaMeta], webhooks: ['Webhooks', abaWebhooks], utms: ['UTMs', abaUtms], pixel: ['Pixel', abaPixel], testes: ['Testes', abaTestes] };
@@ -39,7 +39,7 @@ async function abaMeta() {
     });
     const mais = el('button', { class: 'icone', type: 'button', title: 'Mais opções', 'aria-label': 'Mais opções', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => menu(mais, [
       acessos.length ? { nome: 'Buscar contas novas', icone: 'baixar', fazer: buscar } : null, { nome: 'Adicionar conta pelo ID', icone: 'mais', fazer: () => contaPeloId(acessos) }, '-',
-      { nome: facebook ? 'Trocar o app do Facebook' : 'Ligar o app do Facebook', icone: 'ajustes', fazer: ligarFacebook }, { nome: 'Conectar com um código', icone: 'copiar', fazer: novoPerfil }]) }, icone('mais'));
+      { nome: 'Trocar o app do Facebook', icone: 'ajustes', fazer: qualApp }, { nome: 'Conectar com um código', icone: 'copiar', fazer: novoPerfil }]) }, icone('mais'));
     const usar = (p, sim) => salvar('perfis/dash', { id: p.id, dash: dash.id, nela: sim });
     const tirar = async (p) => {
       const onde = est.inicio.dashboards.filter((d) => nela(d, p)).map((d) => d.nome);
@@ -48,11 +48,13 @@ async function abaMeta() {
       if (await confirmar(titulo, texto, 'Tirar', true)) await fazer(() => (dash ? usar(p, false) : salvar('perfis/apagar', { id: p.id })))();
     };
     const perfil = (p) => {
-      const venceu = p.vence_em && p.vence_em < Date.now();
+      const ligadas = est.inicio.contas.filter((c) => c.ativa && c.perfil_id === p.id);
+      const semPrazo = ligadas.length > 0 && ligadas.every((c) => c.permanente); // o acesso principal, que não vence, também lê todas
+      const venceu = !semPrazo && p.vence_em && p.vence_em < Date.now();
       const onde = dash ? [] : est.inicio.dashboards.filter((d) => nela(d, p)).map((d) => d.nome);
       return el('li', { class: 'linha' }, el('span', { class: 'rosto', 'aria-hidden': 'true' }, [...p.nome.trim()][0]?.toUpperCase() ?? '?'),
-        el('div', { class: 'linha-texto' }, el('span', {}, p.nome), el('small', { class: venceu ? 'erro' : 'fraco' }, [plural(dele(p).length, 'conta', 'contas'), p.vence_em ? `${venceu ? 'acesso venceu em' : 'acesso vale até'} ${diaInteiro(diaDoMs(p.vence_em))}` : null, onde.length ? `em ${onde.join(', ')}` : null].filter(Boolean).join(' · '))),
-        facebook && p.vence_em ? el('button', { class: 'botao', type: 'button', onclick: fazer(entrarNoFacebook) }, 'Reconectar') : null,
+        el('div', { class: 'linha-texto' }, el('span', {}, p.nome), el('small', { class: venceu ? 'erro' : 'fraco' }, [plural(dele(p).length, 'conta', 'contas'), semPrazo ? 'contas ligadas não perdem o acesso' : p.vence_em ? `${venceu ? 'acesso venceu em' : 'acesso vale até'} ${diaInteiro(diaDoMs(p.vence_em))}` : null, onde.length ? `em ${onde.join(', ')}` : null].filter(Boolean).join(' · '))),
+        facebook && p.vence_em ? el('button', { class: 'botao', type: 'button', onclick: fazer(() => entrarNoFacebook()) }, 'Reconectar') : null,
         el('button', { class: 'icone', type: 'button', title: dash ? 'Tirar desta dashboard' : 'Tirar o perfil', 'aria-label': `Tirar o perfil ${p.nome}`, onclick: () => tirar(p) }, icone('lixo')));
     };
     const linha = (c) => el('li', { class: 'linha', title: `ID ${c.id}` }, el('div', { class: 'linha-texto' }, el('span', {}, c.nome),
@@ -70,8 +72,8 @@ async function abaMeta() {
     const prontas = caixas.map(caixa);
     noBotao();
     return [
-      el('section', { class: 'painel meta' }, el('h2', {}, dash ? `Perfis do Facebook de ${dash.nome}` : 'Perfis do Facebook'), perfis.length ? el('ul', { class: 'linhas' }, perfis.map(perfil)) : el('p', { class: 'fraco' }, 'Clique em Adicionar perfil e entre com o Facebook: as suas contas de anúncio aparecem aqui embaixo.'),
-        el('div', { class: 'linha-form' }, el('button', { class: 'botao forte', type: 'button', onclick: facebook ? fazer(entrarNoFacebook) : ligarFacebook }, 'Adicionar perfil'),
+      el('section', { class: 'painel meta' }, el('h2', {}, dash ? `Perfis do Facebook de ${dash.nome}` : 'Perfis do Facebook'), perfis.length ? el('ul', { class: 'linhas' }, perfis.map(perfil)) : el('p', { class: 'fraco' }, 'Clique em Adicionar perfil e entre com o Facebook: todas as contas de anúncio dele aparecem aqui embaixo.'),
+        el('div', { class: 'linha-form' }, el('button', { class: 'botao forte', type: 'button', onclick: fazer(() => entrarNoFacebook()) }, 'Adicionar perfil'),
           prontos.map((p) => el('button', { class: 'botao', type: 'button', onclick: fazer(() => usar(p, true)) }, `Usar ${p.nome}`)), mais)),
       el('section', { class: 'painel meta' }, el('div', { class: 'quadro-topo' }, el('h2', {}, dash ? `Contas de anúncio de ${dash.nome}` : 'Contas de anúncio (Meta)'), caixas.length ? tudo : null),
         caixas.length ? el('p', { class: 'fraco' }, dash ? 'Escolha as contas que entram nesta dashboard:' : 'Escolha suas contas de anúncio:') : vazio('Nenhuma conta ainda.'), prontas,
@@ -91,29 +93,40 @@ function contaPeloId(acessos) {
   });
 }
 // Vai ao Facebook e volta para esta mesma tela. Quem termina é o app.js, quando o painel abre de novo.
-async function entrarNoFacebook() {
-  const { endereco } = await api('facebook/ida', { dash: dashAtual()?.id }); // o perfil entra na dashboard que está aberta
+async function entrarNoFacebook(app) {
+  const { endereco } = await api('facebook/ida', { dash: dashAtual()?.id, app }); // o perfil entra na dashboard que está aberta
+  if (!endereco) { await qualApp(); return; }
   try { sessionStorage.setItem('clave_volta', location.hash); } catch { /* sem memória: volta para a Geral */ }
   location.assign(endereco);
 }
-// Só na primeira vez: diz ao painel qual é o seu app na Meta, e à Meta qual é o endereço do painel. Com o app já conhecido, só falta a chave dele.
-const ligarFacebook = fazer(async () => {
+const naMeta = (texto, numero, onde) => el('a', { href: `https://developers.facebook.com/apps/${numero}/${onde}/`, target: '_blank', rel: 'noopener' }, texto);
+// Só quando o painel ainda não sabe qual é o seu app na Meta, ou quando você quer trocar.
+const qualApp = fazer(async () => {
   const { app: atual, volta } = await api('facebook');
   janela('Ligar o Facebook', ({ desenhar }) => {
-    const numero = el('input', { type: 'text', inputmode: 'numeric', required: true, value: atual?.id ?? '', placeholder: 'Só números' });
-    const chave = el('input', { type: 'password', autocomplete: 'off', required: true, autofocus: Boolean(atual) });
-    const naMeta = (texto, onde) => { const a = el('a', { target: '_blank', rel: 'noopener' }, texto); const por = () => { a.href = `https://developers.facebook.com/apps/${numero.value.replace(/\D/g, '')}/${onde}/`; }; numero.addEventListener('input', por); por(); return a; };
-    const doNumero = campo('Número do app', numero, 'Aparece no alto da página do app, na Meta.');
-    const doEndereco = [el('p', {}, 'No ', naMeta('login do app', 'business-login/settings'), ', em “URIs de redirecionamento do OAuth válidos”, cole este endereço e salve:'), copiavel(volta)];
-    const daChave = [el('ol', { class: 'texto' }, el('li', {}, 'Abra as ', naMeta(atual?.nome ? `configurações do seu app “${atual.nome}”` : 'configurações do app', 'settings/basic'), '.'), el('li', {}, 'Ao lado de “Chave Secreta do Aplicativo”, clique em Mostrar e copie.'), el('li', {}, 'Cole aqui embaixo.')),
-      campo('Chave secreta', chave, 'Fica cifrada no seu banco e nunca volta para a tela.')];
-    desenhar(el('form', { class: 'formulario', onsubmit: fazer(async () => { await api('facebook/app', { id: numero.value, segredo: chave.value }); await entrarNoFacebook(); }) },
-      el('p', { class: 'fraco' }, 'É só desta primeira vez. Depois, Adicionar perfil abre o Facebook direto.'),
-      atual ? [daChave, el('details', {}, el('summary', {}, 'A Meta não aceitou, ou é outro app?'), el('div', { class: 'formulario' }, doNumero, doEndereco))]
-        : [el('p', {}, 'O painel entra na Meta por um app seu, que é grátis. Ainda não tem? ', el('a', { href: 'https://developers.facebook.com/apps/creation/', target: '_blank', rel: 'noopener' }, 'Crie um aqui'), ': dê um nome e, nos casos de uso, escolha o de criar e gerenciar anúncios com a API de Marketing.'), doNumero, doEndereco, daChave],
+    const numero = el('input', { type: 'text', inputmode: 'numeric', required: true, value: atual?.id ?? '', placeholder: 'Só números', autofocus: true });
+    const login = el('span');
+    const por = () => login.replaceChildren(naMeta('login do app', numero.value.replace(/\D/g, ''), 'business-login/settings'));
+    numero.addEventListener('input', por); por();
+    desenhar(el('form', { class: 'formulario', onsubmit: fazer(() => entrarNoFacebook(numero.value)) },
+      el('p', { class: 'fraco' }, 'O Facebook só abre a entrada por um app registrado na Meta, e o painel usa o seu. É grátis e é só desta primeira vez.'),
+      atual ? null : el('p', {}, 'Ainda não tem? ', el('a', { href: 'https://developers.facebook.com/apps/creation/', target: '_blank', rel: 'noopener' }, 'Crie um aqui'), ': dê um nome e, nos casos de uso, escolha o de criar e gerenciar anúncios com a API de Marketing.'),
+      campo('Número do app', numero, 'É a identidade do app. Aparece no alto da página dele, na Meta.'),
+      el('p', {}, 'No ', login, ', em “URIs de redirecionamento do OAuth válidos”, cole este endereço e salve:'), copiavel(volta),
       el('footer', {}, el('button', { class: 'botao forte', type: 'submit' }, 'Entrar com o Facebook'))));
   });
 });
+// Só se a Meta não aceitar sem a chave, ou liberar por pouco tempo.
+export function pedirChave({ app: numero, ate }) {
+  janela('Falta a chave do app', ({ desenhar }) => {
+    const chave = el('input', { type: 'password', autocomplete: 'off', required: true, autofocus: true });
+    desenhar(el('form', { class: 'formulario', onsubmit: fazer(async () => { await api('facebook/app', { id: numero, segredo: chave.value }); await entrarNoFacebook(); }) },
+      el('p', {}, ate ? `A Meta só liberou até ${horaCerta(ate)}. Com a chave do seu app, o acesso vale uns 60 dias.` : 'A Meta não aceitou entrar sem a chave do seu app.', ' É só desta vez.'),
+      el('ol', { class: 'texto' }, el('li', {}, 'Abra as ', naMeta('configurações do app', numero, 'settings/basic'), '.'), el('li', {}, 'Ao lado de “Chave Secreta do Aplicativo”, clique em Mostrar e copie.'), el('li', {}, 'Cole aqui embaixo.')),
+      campo('Chave secreta', chave, 'Fica cifrada no seu banco e nunca volta para a tela.'),
+      el('footer', {}, el('button', { class: 'botao forte', type: 'submit' }, 'Entrar com o Facebook'))));
+  });
+}
 function novoPerfil() {
   janela('Colar um código de acesso', ({ d, desenhar }) => {
     const nome = el('input', { type: 'text', maxlength: '60', placeholder: 'Perfil 2' });
@@ -124,37 +137,69 @@ function novoPerfil() {
   });
 }
 
-// ---------- UTMs, script da página e links ----------
+// ---------- O que vai nos anúncios e na página, e se está chegando ----------
 const DOS_ANUNCIOS = 'utm_source=FB&utm_campaign={{campaign.name}}|{{campaign.id}}&utm_medium={{adset.name}}|{{adset.id}}&utm_content={{ad.name}}|{{ad.id}}&utm_term={{placement}}';
-const soCheckout = (t) => t.trim().toLowerCase().replace(/^https?:\/\//, '').split(/[/?#]/)[0];
-// Liberar um site redesenha a tela: o que já foi digitado volta para o campo. Cada dashboard guarda o seu.
+// Mudar algo redesenha a tela: o que já foi digitado volta para o campo. Cada dashboard guarda o seu.
 const digitado = new Map();
-const lembrada = (nome, exemplo, inicial = '') => {
+const lembrada = (nome, exemplo) => {
   const chave = `${est.dash} ${nome}`;
-  return el('input', { type: 'text', placeholder: exemplo, value: digitado.get(chave) ?? inicial, oninput: (ev) => digitado.set(chave, ev.target.value) });
+  return el('input', { type: 'text', placeholder: exemplo, value: digitado.get(chave) ?? '', oninput: (ev) => digitado.set(chave, ev.target.value) });
 };
 async function abaUtms() {
-  const { sites, script, chegando, plataformas } = await soDela('pagina');
+  const { sites, script, chegando, vendas, pixels, outros } = await soDela('pagina');
   return () => {
-    const checkout = lembrada('checkout', 'pay.meucheckout.com.br', plataformas.includes('wiven') ? 'checkout.wiven.com.br' : '');
-    const volta = lembrada('volta', 'https://minhaoferta.com.br/desconto');
-    const saida = el('div');
-    const gerar = () => {
-      const alvos = checkout.value.split(',').map(soCheckout).filter(Boolean).join(' ');
-      const para = /^https:\/\/\S+$/.test(volta.value.trim()) ? ` data-volta="${volta.value.trim().replaceAll('"', '%22')}"` : '';
-      saida.replaceChildren(alvos ? copiavel(`<script src="${script}" data-checkout="${alvos}"${para} async></script>`) : el('p', { class: 'fraco' }, 'Diga o endereço do checkout e o código aparece aqui.'));
-    };
-    checkout.addEventListener('input', gerar); volta.addEventListener('input', gerar); gerar();
-
-    const novo = el('input', { type: 'text', placeholder: 'minhaoferta.com.br', required: true, 'aria-label': 'Site' });
-    const porSite = (s, tipo) => chegando.find((c) => c.site === s && c.tipo === tipo)?.n ?? 0;
     const dash = dashAtual();
-    const linha = ({ site: s, dash_id: dela }) => el('li', { class: 'linha' }, el('div', { class: 'linha-texto' }, el('span', {}, s), el('small', { class: 'fraco' }, [porSite(s, 'visita') ? `${plural(porSite(s, 'visita'), 'visita', 'visitas')} e ${plural(porSite(s, 'ic'), 'IC', 'ICs')} desde ontem` : 'nada chegou desde ontem',
-      dash && !dela ? `está ${naGeral()}: a oferta sai do anúncio de cada visita` : null, sites.filter((i) => i.site === s).length > 1 ? 'está em mais de uma dashboard: a oferta sai do anúncio de cada visita' : null].filter(Boolean).join(' · '))),
-    !dash && est.inicio.dashboards.length ? escolha(paraDash('Oferta: pelo anúncio'), dela ?? '', { 'aria-label': `Oferta de ${s}`, onchange: (ev) => fazer(() => salvar('sites', { site: s, de: dela ?? null, dash_id: ev.target.value || null }))() }) : null,
-    dash && !dela ? null : el('button', { class: 'icone', type: 'button', 'aria-label': `Tirar ${s}`, onclick: fazer(() => salvar('sites', { site: s, dash_id: dela ?? null, remover: true })) }, icone('lixo')));
-    // Dentro de uma dashboard: os dela e os da Geral, que também servem para ela.
-    const lista = sites.filter((s) => !dash || !s.dash_id || s.dash_id === dash.id);
+    const ofertas = dash ? [] : est.inicio.dashboards; // na Geral, cada oferta tem o script dela
+    const tag = (id, volta = '') => `<script src="${script}?c=${paginaDe(id).codigo}"${volta} async></script>`;
+    const deQuem = (s) => sites.filter((i) => i.site === s && i.dash_id).map((i) => nomeDaDash(i.dash_id));
+    // O mesmo endereço pode estar em mais de uma oferta: aparece uma vez só.
+    const nomes = [...new Set(sites.filter((s) => !dash || s.dash_id === dash.id).map((s) => s.site))];
+    const soma = (tipo, oque, lista = nomes) => chegando.filter((c) => c.tipo === tipo && lista.includes(c.site)).reduce((s, c) => s + c[oque], 0);
+    nomes.sort((a, b) => soma('visita', 'n', [b]) - soma('visita', 'n', [a]));
+    const linhaDoSite = (s) => {
+      const fora = sites.some((i) => i.site === s && i.fora);
+      const mudar = async () => { if (fora || await confirmar(`Bloquear ${s}?`, ['Nada que vier deste endereço vai contar, em nenhuma oferta, nem ir para o pixel.', 'Serve para quando alguém copia a sua página: o script vai junto na cópia.'], 'Bloquear', true)) await fazer(() => salvar('pagina/site', { site: s, fora: !fora }))(); };
+      return el('li', { class: 'linha' }, el('div', { class: 'linha-texto' }, el('span', {}, s), el('small', { class: 'fraco' }, [fora ? 'bloqueado: nada daqui conta' : soma('visita', 'n', [s]) ? `${plural(soma('visita', 'n', [s]), 'visita', 'visitas')} e ${plural(soma('ic', 'n', [s]), 'IC', 'ICs')} desde ontem` : 'nada chegou desde ontem', ofertas.length ? deQuem(s).join(' e ') || 'a oferta sai do anúncio de cada visita' : null].filter(Boolean).join(' · '))),
+        el('button', { class: 'botao', type: 'button', 'aria-label': `${fora ? 'Voltar a contar' : 'Bloquear'} ${s}`, onclick: mudar }, fora ? 'Voltar a contar' : 'Bloquear'));
+    };
+    const ondeApareceu = nomes.length ? [el('h3', {}, 'Onde o script apareceu'), el('p', { class: 'fraco' }, 'A página entra aqui sozinha, na primeira visita. Não é sua? Bloqueie.'), el('ul', { class: 'linhas' }, nomes.map(linhaDoSite))] : [];
+
+    const daPagina = () => {
+      const volta = lembrada('volta', 'https://minhaoferta.com.br/desconto');
+      const saida = el('div');
+      const gerar = () => saida.replaceChildren(copiavel(tag(dash?.id, /^https:\/\/\S+$/.test(volta.value.trim()) ? ` data-volta="${volta.value.trim().replaceAll('"', '%22')}"` : '')));
+      volta.addEventListener('input', gerar); gerar();
+      const ligado = pixels.some((x) => (!dash || x.dash_id === dash.id) && x.modo === 'ligado');
+      const item = (titulo, texto, ...resto) => el('li', {}, el('h3', {}, titulo), el('p', { class: 'fraco' }, texto), ...resto);
+      return el('section', { class: 'painel passo' }, el('h2', {}, 'Na página de vendas'), el('p', {}, 'Para o traqueamento funcionar, a página precisa de três coisas, e mais nada:'), el('ol', { class: 'precisa' },
+        item('Este código no head da página', 'Cole antes de </head>. É o mesmo em todas as páginas que a pessoa vê antes de comprar: quiz, vendas, desconto. Na de obrigado e na de upsell não precisa.',
+          est.inicio.local ? el('p', { class: 'aviso' }, 'Por enquanto a Clave Tracker está só no seu computador: este código passa a funcionar quando ela for publicada.') : null, saida),
+        item('O link do checkout no botão de comprar', 'De qualquer plataforma, do jeito que ela dá. Não escreva UTM no link: ela entra sozinha quando a pessoa clica.'),
+        item('Nenhum pixel da Meta colado nela', `Este script já carrega o pixel quando ele está Ligado, e os dois juntos contariam em dobro. ${ligado ? 'O pixel da UTMify também tem que sair.' : 'O pixel da UTMify pode ficar até o dia em que você ligar o daqui.'}`)),
+        el('h3', {}, 'Como o IC é contado'), el('div', { class: 'linha-form' }, el('span', {}, contaIc(paginaDe(dash?.id).ic)), el('button', { class: 'botao', type: 'button', 'aria-label': 'Mudar como o IC é contado', onclick: () => mudarIc(dash?.id) }, 'Mudar')),
+        el('details', { open: Boolean(volta.value) }, el('summary', {}, 'Mais opções'), el('div', { class: 'passo' }, campo('Página de volta', volta, 'Para onde a pessoa vai quando aperta voltar no celular. O código aí em cima muda junto.'),
+          el('p', { class: 'fraco' }, 'O botão não tem link e abre o checkout por programação? Peça a quem fez a página para usar assim. A UTM vai junto e o IC conta em qualquer celular:'), copiavel("window.claveTracker ? claveTracker.ir('https://link-do-checkout') : location.href = 'https://link-do-checkout'"))));
+    };
+    const chegou = () => {
+      const [visitas, deAnuncio, ics] = [soma('visita', 'n'), soma('visita', 'de_anuncio'), soma('ic', 'n')];
+      const botao = chegando.filter((c) => c.tipo === 'ic' && nomes.includes(c.site)).sort((a, b) => b.em - a.em)[0]?.botao;
+      const meu = pixels.find((x) => !dash || x.dash_id === dash.id);
+      const mais = meu && estorvo(meu, sites, outros);
+      return el('section', { class: 'painel passo' }, el('h2', {}, 'O que chegou desde ontem'), el('ul', { class: 'conferencia' },
+        conferido(visitas ? true : null, visitas ? plural(visitas, 'visita', 'visitas') : 'Nenhuma visita ainda', visitas ? null : 'Com o código na página, a primeira aparece em segundos.'),
+        conferido(deAnuncio ? true : null, deAnuncio ? `${num(deAnuncio)} com a UTM do anúncio` : 'Nenhuma com a UTM do anúncio', deAnuncio || !visitas ? null : 'Quem chega sem clicar em anúncio não tem UTM mesmo. Se os anúncios estão rodando, confira o código deles, aí em cima.'),
+        conferido(ics ? true : null, ics ? `${plural(ics, 'IC', 'ICs')}${botao ? `, o último pelo botão “${botao}”` : ''}` : 'Nenhum IC ainda'),
+        conferido(vendas.n ? true : null, vendas.n ? `${plural(vendas.n, 'venda paga', 'vendas pagas')}, ${num(vendas.com_utm)} com a UTM do anúncio` : 'Nenhuma venda paga ainda', vendas.n ? null : 'Ela chega pelo webhook do checkout, e não pela página.'),
+        conferido(mais?.segura ? false : meu?.modo === 'ligado' ? true : null, meu ? `${meu.nome}: ${{ ligado: mais?.segura ? 'ligado, mas segurando tudo' : 'ligado, mandando para a Meta', ensaio: 'em ensaio, nada sai para a Meta', desligado: 'desligado' }[meu.modo]}` : 'Sem pixel da Meta',
+          !meu ? 'Adicione na aba Pixel.' : mais?.segura ? `${mais.onde}. ${TIRE}` : null)),
+      el('p', {}, el('a', { class: 'botao forte', href: rota('integracoes', est.dash, 'testes') }, 'Testar a página agora')), ondeApareceu);
+    };
+    const deCadaOferta = () => [
+      el('section', { class: 'painel passo' }, el('h2', {}, 'Na página de vendas'), el('p', { class: 'fraco' }, 'Cada oferta tem o código dela. É ele que leva a visita e o IC para o pixel certo.'), el('ul', { class: 'linhas' }, ofertas.map((d) => {
+        const b = el('button', { class: 'botao', type: 'button', 'aria-label': `Copiar código de ${d.nome}`, onclick: () => copiar(tag(d.id), b) }, 'Copiar código');
+        return el('li', { class: 'linha' }, el('div', { class: 'linha-texto' }, el('span', {}, d.nome), el('small', { class: 'fraco' }, `IC: ${dizerIc(d.ic)}`)), b, el('a', { class: 'botao', href: rota('integracoes', d.id, 'utms'), 'aria-label': `Página de ${d.nome}` }, 'Abrir'));
+      }))),
+      ondeApareceu.length ? el('section', { class: 'painel passo' }, ondeApareceu) : null];
 
     const partes = { pagina: ['Página', 'https://minhaoferta.com.br'], utm_source: ['De onde (utm_source)', 'instagram'], utm_campaign: ['Campanha', 'bio'], utm_medium: ['Tipo', 'link'], utm_content: ['Conteúdo', 'video-1'] };
     const campos = Object.fromEntries(Object.entries(partes).map(([k, [, exemplo]]) => [k, lembrada(k, exemplo)]));
@@ -167,14 +212,9 @@ async function abaUtms() {
     Object.values(campos).forEach((c) => c.addEventListener('input', montar)); montar();
 
     return [
-      el('section', { class: 'painel passo' }, el('h2', {}, 'Código dos anúncios'), el('p', { class: 'fraco' }, 'No Gerenciador, em cada anúncio, cole em Rastreamento, Parâmetros de URL. Se os seus anúncios já usam este formato, não precisa trocar.'), copiavel(DOS_ANUNCIOS)),
-      el('section', { class: 'painel passo' }, el('h2', {}, 'Script da página'), el('p', { class: 'fraco' }, 'Mede a visita e o IC, e leva a UTM até o checkout. Cole antes de </head>, em todas as páginas da oferta.'),
-        est.inicio.local ? el('p', { class: 'aviso' }, 'Por enquanto a Clave Tracker está só no seu computador: este código passa a funcionar quando ela for publicada.') : null,
-        el('div', { class: 'lado-a-lado' }, campo('Endereço do checkout', checkout, 'O site que abre quando a pessoa clica em comprar. Mais de um? Separe com vírgula.'), campo('Página de volta (opcional)', volta, 'Para onde a pessoa vai quando aperta voltar no celular.')), saida,
-        el('h3', {}, dash ? `Sites de ${dash.nome}` : 'Sites liberados'), el('p', { class: 'fraco' }, dash ? 'Só entram números vindos destes endereços. A visita que não veio de anúncio conta para esta dashboard e vai para o pixel dela.'
-          : 'Só entram números vindos destes endereços. Diga a oferta de cada um: assim a visita que não veio de anúncio também vai para o pixel certo.'), lista.length ? el('ul', { class: 'linhas' }, lista.map(linha)) : null,
-        el('form', { class: 'linha-form', onsubmit: fazer(() => salvar('sites', { site: novo.value, ...(dash ? { dash_id: dash.id } : {}) })) }, novo, el('button', { class: 'botao', type: 'submit' }, 'Liberar site'))),
+      el('section', { class: 'painel passo' }, el('h2', {}, 'Nos anúncios'), el('p', { class: 'fraco' }, 'É o mesmo código que se usa com a UTMify. Se ele já está nos seus anúncios, não mexa em nada. Em anúncio novo, cole no Gerenciador, em Rastreamento, Parâmetros de URL.'), copiavel(DOS_ANUNCIOS)),
+      ofertas.length ? deCadaOferta() : [daPagina(), chegou()],
       el('section', { class: 'painel passo' }, el('h2', {}, 'Link com UTM'), el('p', { class: 'fraco' }, 'Para bio, story, grupo e parceiros. A venda aparece em UTMs com esse nome.'), el('div', { class: 'lado-a-lado' }, Object.entries(partes).map(([k, [nome]]) => campo(nome, campos[k]))), link),
-    ];
+    ].flat().filter(Boolean);
   };
 }

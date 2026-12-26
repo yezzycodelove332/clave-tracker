@@ -71,11 +71,11 @@ export const naConta = (reais, cambio, moeda) => Math.round(Number(reais) / camb
 
 const CAMPOS = 'ad_id,adset_id,campaign_id,spend,impressions,inline_link_clicks,actions,video_play_actions,video_p75_watched_actions';
 
-export async function puxarGasto(db, token, conta, de, ate, buscar) {
-  const paraReal = conversor(await lerCotacoes(db, conta.moeda, de), conta.moeda);
-  const dados = await todas(token, `act_${conta.id}/insights`, {
+export async function puxarGasto(db, token, conta, de, ate, buscar, junto = []) {
+  const [cotacoes, dados] = await Promise.all([lerCotacoes(db, conta.moeda, de), todas(token, `act_${conta.id}/insights`, {
     level: 'ad', time_increment: '1', time_range: JSON.stringify({ since: de, until: ate }), fields: CAMPOS, limit: '500',
-  }, buscar);
+  }, buscar)]);
+  const paraReal = conversor(cotacoes, conta.moeda);
   await gravarVarias(db, 'anuncio_dia', ['dia', 'anuncio_id'],
     ['dia', 'anuncio_id', 'conjunto_id', 'campanha_id', 'conta_id', 'gasto', 'gasto_original', 'impressoes', 'cliques',
       'visitas', 'ic', 'video_inicio', 'video_3s', 'video_75'],
@@ -86,7 +86,7 @@ export async function puxarGasto(db, token, conta, de, ate, buscar) {
       visitas: acao(d.actions, 'landing_page_view'), ic: acao(d.actions, 'omni_initiated_checkout'),
       video_inicio: acao(d.video_play_actions, 'video_view'), video_3s: acao(d.actions, 'video_view'),
       video_75: acao(d.video_p75_watched_actions, 'video_view'),
-    })));
+    })), { junto });
   return dados.length;
 }
 
@@ -125,7 +125,7 @@ export async function puxarMeses(db, token, conta, buscar) {
   return dados.length;
 }
 
-// Devolve se apareceu campanha nova ou com outro nome.
+// Devolve se apareceu campanha nova ou com outro nome. Vazio: alguém ligou, pausou ou mudou um valor enquanto a Meta respondia. A lista já chegou velha, e gravá-la desfaria na tela o que a pessoa acabou de fazer.
 export async function puxarObjetos(db, token, conta, buscar) {
   const valor = (v) => (v ? inteiro(v) * escala(conta.moeda) : null);
   const [campanhas, conjuntos, anuncios] = await Promise.all([
@@ -133,7 +133,10 @@ export async function puxarObjetos(db, token, conta, buscar) {
     todas(token, `act_${conta.id}/adsets`, { fields: 'id,name,status,effective_status,daily_budget,bid_amount,campaign_id', limit: '200' }, buscar),
     todas(token, `act_${conta.id}/ads`, { fields: 'id,name,status,effective_status,campaign_id,adset_id', limit: '200' }, buscar),
   ]);
-  const nomes = new Map((await linhas(db, 'SELECT id, nome FROM objetos WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(campanhas.map((c) => c.id)))).map((o) => [o.id, o.nome]));
+  const guardadas = await linhas(db, 'SELECT c.objetos_em AS marca, o.id, o.nome FROM contas c LEFT JOIN objetos o ON o.id IN (SELECT value FROM json_each(?2)) WHERE c.id = ?1', conta.id, JSON.stringify(campanhas.map((c) => c.id)));
+  const marca = guardadas[0]?.marca ?? null;
+  if (marca < 0 && marca !== conta.objetos_em) return null;
+  const nomes = new Map(guardadas.map((o) => [o.id, o.nome]));
   const colunas = ['id', 'nivel', 'conta_id', 'campanha_id', 'conjunto_id', 'nome', 'ligado', 'situacao', 'orcamento', 'lance'];
   const base = (o, nivel) => ({ id: o.id, nivel, conta_id: conta.id, nome: o.name, ligado: Number(o.status === 'ACTIVE'), situacao: o.effective_status });
   await gravarVarias(db, 'objetos', ['id'], colunas, [

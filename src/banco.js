@@ -139,16 +139,28 @@ const MUDANCAS = [INICIO,
   // pessoa: quem é o perfil na Meta, para reconhecer quando ele se conecta de novo. vence_em: até quando o acesso vale; vazio, não vence.
   ['ALTER TABLE perfis ADD COLUMN pessoa TEXT', 'ALTER TABLE perfis ADD COLUMN vence_em INTEGER'],
   // ve: as contas que o perfil enxerga, em JSON. A tela mostra todas embaixo dele, mesmo as que outro acesso lê. dashboards.perfis: os que foram ligados em cada uma.
-  ['ALTER TABLE perfis ADD COLUMN ve TEXT', "ALTER TABLE dashboards ADD COLUMN perfis TEXT NOT NULL DEFAULT '[]'"]];
+  ['ALTER TABLE perfis ADD COLUMN ve TEXT', "ALTER TABLE dashboards ADD COLUMN perfis TEXT NOT NULL DEFAULT '[]'"],
+  // comprador: código do e-mail de quem comprou, para reconhecer o upsell. Do código não se volta ao e-mail, e ele sai depois de uns dias.
+  // permanente: 1 se o acesso principal também lê esta conta. Quando o do perfil vencer, ela continua por ele.
+  ['ALTER TABLE vendas ADD COLUMN comprador TEXT', 'ALTER TABLE contas ADD COLUMN permanente INTEGER'],
+  // codigo: vai no script da página e diz de qual oferta ela é. ic: o que conta como IC nela, em JSON; vazio, é o automático. Na Geral, os dois são ajustes.
+  ['ALTER TABLE dashboards ADD COLUMN codigo TEXT', 'ALTER TABLE dashboards ADD COLUMN ic TEXT', 'UPDATE dashboards SET codigo = lower(hex(randomblob(6)))',
+    "INSERT INTO ajustes (chave, valor) VALUES ('codigo_geral', lower(hex(randomblob(6)))) ON CONFLICT (chave) DO NOTHING"],
+  // clique: na visita que veio de um clique novo no anúncio, qual foi. Vazio, a pessoa recarregou ou voltou. É por ele que "Vis. Página" se compara com os cliques da Meta. Em pagina_dia, é o tipo 'clique'.
+  // As visitas do dia que ainda está aberto entram pela primeira de cada pessoa em cada anúncio.
+  ['ALTER TABLE eventos ADD COLUMN clique TEXT', `UPDATE eventos SET clique = COALESCE(anuncio_id, campanha_id) || ':' || dia WHERE tipo = 'visita' AND campanha_id IS NOT NULL
+      AND dia >= COALESCE((SELECT valor FROM ajustes WHERE chave = 'pagina_aberta'), '') AND NOT EXISTS (SELECT 1 FROM eventos x WHERE x.visitante = eventos.visitante AND x.tipo = 'visita'
+        AND x.dia = eventos.dia AND x.anuncio_id IS eventos.anuncio_id AND (x.em < eventos.em OR (x.em = eventos.em AND x.id < eventos.id)))`,
+    'DROP INDEX eventos_dia', 'CREATE INDEX eventos_dia ON eventos (dia, tipo, campanha_id, conjunto_id, anuncio_id, visitante, clique)']];
 
 const prontos = new WeakSet();
-export async function preparar(db, denovo = true) {
+export async function preparar(db, denovo = MUDANCAS.length) {
   if (prontos.has(db)) return;
   const [, esquema] = await juntas(db, [consulta(db, 'CREATE TABLE IF NOT EXISTS ajustes (chave TEXT PRIMARY KEY, valor TEXT) WITHOUT ROWID'), consulta(db, "SELECT chave, valor FROM ajustes WHERE chave = 'esquema'")]);
   for (let v = Number(ajustesDe(esquema).esquema ?? 0); v < MUDANCAS.length; v++) {
     // Tudo ou nada: se um comando falhar, a versão não muda e a próxima tentativa começa do mesmo ponto.
     try { await juntas(db, [...MUDANCAS[v].map((sql) => consulta(db, sql)), porAjuste(db, 'esquema', v + 1)]); } catch (e) {
-      if (denovo) return preparar(db, false); // outro pedido pode ter feito a mesma mudança neste instante: olha de novo onde está
+      if (denovo) return preparar(db, denovo - 1); // outro pedido pode ter feito a mesma mudança neste instante: olha de novo onde está
       throw e;
     }
   }
@@ -215,14 +227,15 @@ export const deJson = (texto, padrao) => { try { return JSON.parse(texto) ?? pad
 
 // Grava muitas linhas em uma consulta só e não regrava o que não mudou.
 // É isso que mantém o uso dentro do limite diário do plano grátis.
-export async function gravarVarias(db, tabela, chaves, colunas, registros, { soNovas = false } = {}) {
-  if (!registros.length) return;
+export async function gravarVarias(db, tabela, chaves, colunas, registros, { soNovas = false, junto = [] } = {}) {
+  if (!registros.length && !junto.length) return;
   const outras = colunas.filter((c) => !chaves.includes(c));
   const sql = `INSERT INTO ${tabela} (${colunas.join(', ')})
     SELECT ${colunas.map((c) => `json_extract(value, '$.${c}')`).join(', ')} FROM json_each(?) WHERE true
     ON CONFLICT (${chaves.join(', ')}) DO ${soNovas ? 'NOTHING' : `UPDATE SET ${outras.map((c) => `${c} = excluded.${c}`).join(', ')}
     WHERE ${outras.map((c) => `${tabela}.${c} IS NOT excluded.${c}`).join(' OR ')}`}`;
-  for (let i = 0; i < registros.length; i += 500) {
-    await rodar(db, sql, JSON.stringify(registros.slice(i, i + 500)));
+  // junto: o que se grava logo depois, na mesma ida do último pedaço.
+  for (let i = 0; i === 0 || i < registros.length; i += 500) {
+    await juntas(db, [...(registros.length ? [consulta(db, sql, JSON.stringify(registros.slice(i, i + 500)))] : []), ...(i + 500 >= registros.length ? junto : [])]);
   }
 }

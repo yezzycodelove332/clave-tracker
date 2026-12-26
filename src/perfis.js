@@ -9,6 +9,7 @@ import { limpar } from './utm.js';
 
 const PEDIDAS = ['ads_read', 'ads_management', 'business_management'];
 const PRAZO = 10 * 60e3; // para ir ao Facebook e voltar
+const CURTO = 7 * 864e5; // acesso que dura menos que isto pararia de ler as contas logo
 
 // Conta que já existe não muda de dono. Devolve quantas são novas. inteira: a busca trouxe tudo que o perfil vê; sem ela, a lista dele só cresce.
 export async function guardarContas(db, achadas, perfil = null, inteira = true) {
@@ -57,10 +58,16 @@ export const appDoFacebook = async (db) => { const a = await lerApp(db); return 
 
 // O app que gerou o acesso principal é o candidato natural: o número dele já vem preenchido.
 export async function sugerirApp(env) {
-  const atual = await appDoFacebook(env.DB);
-  if (atual || !env.META_TOKEN) return atual;
-  const a = await consultar(env.META_TOKEN, 'app', { fields: 'id,name' }, env.BUSCAR).catch(() => ({}));
+  return await appDoFacebook(env.DB) ?? (env.META_TOKEN ? appDe(env, env.META_TOKEN) : null);
+}
+async function appDe(env, acesso) {
+  const a = await consultar(acesso, 'app', { fields: 'id,name' }, env.BUSCAR).catch(() => ({}));
   return a.id ? { id: String(a.id), nome: limpar(a.name, 60) } : null;
+}
+function numeroDoApp(v) {
+  const numero = String(v ?? '').trim();
+  if (!/^\d{8,20}$/.test(numero)) throw new Recusa('O número do app só tem algarismos.');
+  return numero;
 }
 
 // Tudo vai no corpo, e não no endereço: chave e código não aparecem em registro nenhum.
@@ -73,8 +80,7 @@ async function trocar(env, dados) {
 }
 
 export async function guardarApp(env, { id, segredo }) {
-  const [numero, chave] = [id, segredo].map((v) => String(v ?? '').trim());
-  if (!/^\d{8,20}$/.test(numero)) throw new Recusa('O número do app só tem algarismos.');
+  const [numero, chave] = [numeroDoApp(id), String(segredo ?? '').trim()];
   if (!/^[0-9a-f]{32}$/i.test(chave)) throw new Recusa('A chave secreta tem 32 letras e números. Copie ela inteira.');
   const { access_token: doApp } = await trocar(env, { client_id: numero, client_secret: chave, grant_type: 'client_credentials' }); // par errado para aqui
   const { name } = await consultar(doApp, numero, { fields: 'name' }, env.BUSCAR).catch(() => ({}));
@@ -82,25 +88,37 @@ export async function guardarApp(env, { id, segredo }) {
 }
 
 // estado: um código sorteado que vai e volta. Sem ele, um link de outra pessoa poderia ligar o perfil dela no seu painel.
-export async function irAoFacebook(env, origem, agora, dash = null) {
-  const app = await lerApp(env.DB);
-  if (!app) throw new Recusa('Falta a chave do app do Facebook.');
-  const estado = hex(crypto.getRandomValues(new Uint8Array(24)));
-  await salvarAjuste(env.DB, 'facebook_ida', JSON.stringify({ estado, ate: agora + PRAZO, dash }));
-  return `https://www.facebook.com/${BASE.split('/')[3]}/dialog/oauth?` + new URLSearchParams({ client_id: app.id, redirect_uri: origem + '/', state: estado, response_type: 'code', scope: PEDIDAS.join(','), auth_type: 'rerequest' });
+// prova: no lugar da chave do app. Vai só o resumo dela na ida; na volta, quem mostra a original é quem pediu (PKCE).
+const sortear = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
+const resumir = async (t) => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+
+// Null: o painel ainda não sabe qual é o app. O número digitado só fica guardado depois de uma entrada que deu certo.
+export async function irAoFacebook(env, origem, agora, { app: digitado = null, dash = null } = {}) {
+  const numero = digitado ? numeroDoApp(digitado) : null;
+  const guardado = await lerApp(env.DB);
+  const app = numero && numero !== guardado?.id ? { id: numero } : guardado ?? await sugerirApp(env);
+  if (!app) return null;
+  const [estado, prova] = [sortear(24), app.segredo ? null : sortear(32)];
+  await salvarAjuste(env.DB, 'facebook_ida', JSON.stringify({ estado, ate: agora + PRAZO, dash, app: app.id, prova }));
+  return `https://www.facebook.com/${BASE.split('/')[3]}/dialog/oauth?` + new URLSearchParams({ client_id: app.id, redirect_uri: origem + '/', state: estado, response_type: 'code', scope: [...(prova ? ['openid'] : []), ...PEDIDAS].join(','), auth_type: 'rerequest',
+    ...(prova ? { code_challenge: await resumir(prova), code_challenge_method: 'S256', nonce: sortear(16) } : {}) });
 }
 
+// falta: 'chave' quando a Meta não aceita sem ela, ou só libera por pouco tempo.
 export async function voltarDoFacebook(env, { codigo, estado }, origem, agora) {
   // O pedido vale uma vez só: sai do banco antes de qualquer outra coisa.
   const ida = deJson((await uma(env.DB, "DELETE FROM ajustes WHERE chave = 'facebook_ida' RETURNING valor"))?.valor, null);
   if (!ida || ida.estado !== estado || ida.ate < agora) throw new Recusa('Esse pedido venceu. Clique em Adicionar perfil de novo.');
   const app = await lerApp(env.DB);
-  const segredo = app && await abrir(env, app.segredo);
-  if (!segredo) throw new Recusa('Falta a chave do app do Facebook.');
-  const doApp = { client_id: app.id, client_secret: segredo };
-  const curto = await trocar(env, { ...doApp, redirect_uri: origem + '/', code: String(codigo ?? '') });
-  const longo = await trocar(env, { ...doApp, grant_type: 'fb_exchange_token', fb_exchange_token: curto.access_token }); // vale uns 60 dias
-  const dadas = ((await consultar(longo.access_token, 'me/permissions', {}, env.BUSCAR)).data ?? []).filter((p) => p.status === 'granted').map((p) => p.permission);
+  const segredo = ida.prova ? null : app && await abrir(env, app.segredo);
+  if (!ida.prova && !segredo) throw new Recusa('Falta a chave do app do Facebook.');
+  const doApp = { client_id: ida.app, ...(ida.prova ? { code_verifier: ida.prova } : { client_secret: segredo }) };
+  let dado = await trocar(env, { ...doApp, redirect_uri: origem + '/', code: String(codigo ?? '') }).catch((e) => { if (ida.prova && e instanceof Recusa) return null; throw e; });
+  if (segredo) dado = await trocar(env, { ...doApp, grant_type: 'fb_exchange_token', fb_exchange_token: dado.access_token }); // vale uns 60 dias
+  const vence_em = dado?.expires_in > 0 ? agora + dado.expires_in * 1000 : null;
+  if (!dado || (ida.prova && vence_em && vence_em - agora < CURTO)) return { falta: 'chave', app: ida.app, ate: vence_em };
+  const dadas = ((await consultar(dado.access_token, 'me/permissions', {}, env.BUSCAR)).data ?? []).filter((p) => p.status === 'granted').map((p) => p.permission);
   if (!dadas.includes('ads_read')) throw new Recusa('O Facebook não liberou a leitura dos anúncios. Clique em Adicionar perfil de novo e deixe tudo marcado.');
-  return guardarPerfil(env, longo.access_token, { vence_em: longo.expires_in > 0 ? agora + longo.expires_in * 1000 : null, dash: ida.dash }, agora);
+  if (app?.id !== ida.app) await salvarAjuste(env.DB, 'facebook', JSON.stringify({ id: ida.app, nome: (await appDe(env, dado.access_token))?.nome ?? null }));
+  return guardarPerfil(env, dado.access_token, { vence_em, dash: ida.dash }, agora);
 }

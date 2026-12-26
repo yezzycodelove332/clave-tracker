@@ -1,5 +1,5 @@
 // O único arquivo que muda alguma coisa na Meta. Nasce trancado: só age depois que você liga a chave "acoes".
-import { lerAjuste, rodar, uma } from './banco.js';
+import { consulta, juntas, lerAjuste, rodar, uma } from './banco.js';
 import { BASE, cambios, consultar, escala, falhou, naConta } from './meta.js';
 import { Recusa } from './recusa.js';
 import { acessoDa } from './tarefas.js';
@@ -16,7 +16,7 @@ export const anotar = (db, agora, regra, objeto, texto, certo = true) =>
 export async function agir(env, { id, tipo, reais, original }, agora, regra = 0) {
   const db = env.DB;
   if (!(await liberado(db))) throw new Recusa('As mudanças na Meta estão trancadas. Destranque em Regras.', 403);
-  const [o, trocas] = await Promise.all([uma(db, `SELECT o.*, c.moeda, c.perfil_id, p.acesso FROM objetos o JOIN contas c ON c.id = o.conta_id
+  const [o, trocas] = await Promise.all([uma(db, `SELECT o.*, c.moeda, c.perfil_id, c.permanente, p.acesso, p.vence_em FROM objetos o JOIN contas c ON c.id = o.conta_id
     LEFT JOIN perfis p ON p.id = c.perfil_id WHERE o.id = ?`, String(id ?? '')), cambios(db)]);
   if (!o) throw new Recusa('Não achei esse item. Atualize a tela.', 404);
   let campos, texto, novo, naTela;
@@ -40,7 +40,7 @@ export async function agir(env, { id, tipo, reais, original }, agora, regra = 0)
     texto = `${nome} de ${emDinheiro(antes * cambio)} para ${emDinheiro(valor * cambio)}${o.moeda === 'BRL' ? '' : ` (${emDinheiro(valor, o.moeda)})`}`;
   } else throw new Recusa('Mudança desconhecida.');
 
-  const acesso = await acessoDa(env, o);
+  const acesso = await acessoDa(env, o, agora);
   try {
     const r = await (env.BUSCAR ?? fetch)(BASE + o.id, { method: 'POST', body: new URLSearchParams(campos), headers: { Authorization: 'Bearer ' + acesso } });
     const corpo = await r.json().catch(() => ({}));
@@ -52,8 +52,8 @@ export async function agir(env, { id, tipo, reais, original }, agora, regra = 0)
   // Pergunta à Meta como ficou: um anúncio ligado pode seguir parado porque a campanha dele está parada.
   const real = await consultar(acesso, o.id, { fields: 'status,effective_status' }, env.BUSCAR).catch(() => null);
   if (real?.effective_status) Object.assign(novo, { ligado: Number(real.status === 'ACTIVE'), situacao: real.effective_status });
-  await rodar(db, `UPDATE objetos SET ${Object.keys(novo).map((c) => c + ' = ?').join(', ')} WHERE id = ?`, ...Object.values(novo), o.id);
-  await rodar(db, 'UPDATE contas SET objetos_em = NULL WHERE id = ?', o.conta_id); // relê a conta logo, para o que está dentro dela também aparecer certo
+  // Relê a conta logo, para o que está dentro dela também aparecer certo. A marca é negativa e nunca se repete: é assim que a leitura que já estava no meio percebe que ficou velha.
+  await juntas(db, [consulta(db, `UPDATE objetos SET ${Object.keys(novo).map((c) => c + ' = ?').join(', ')} WHERE id = ?`, ...Object.values(novo), o.id), consulta(db, 'UPDATE contas SET objetos_em = MIN(?1, COALESCE(objetos_em, 0) - 1) WHERE id = ?2', -agora, o.conta_id)]);
   await anotar(db, agora, regra, o, texto);
   return { id: o.id, nome: o.nome, texto, ...novo, ...naTela };
 }

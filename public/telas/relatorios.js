@@ -13,8 +13,8 @@ const rotulo = (por, l) => (nada(l.id) || l.id === '' ? VAZIO[por] ?? 'Sem infor
   : { dia: () => diaCurto(l.id), mes: () => mesCurto(l.id), hora: () => `${l.id}h`, semana: () => SEMANA[Number(l.id)], metodo: () => METODO[l.id] ?? l.id, plataforma: () => PLATAFORMA.de(l.id), fonte: () => FONTES[l.id] ?? l.id, dashboard: () => nomeDaDash(l.id), posicionamento: () => l.id.replaceAll('_', ' ') }[por]?.() ?? l.nome ?? l.id);
 
 const PADRAO = ['vendas', 'receita', 'custo', 'lucro', 'roas', 'cpa', 'margem', 'pedidos'];
-const COLS = { ...Object.fromEntries(Object.entries(COLUNAS).filter(([k]) => !['orcamento', 'lance', 'ic_pagina'].includes(k))), pedidos: ['Pedidos', num, null, 1], aprovacao: ['Aprovação', pct, 'Vendas aprovadas sobre todos os pedidos', 1], bruto: ['Bruto', reais, 'O que os clientes pagaram', 1], conexao: ['Conexão', pct, 'De quem clicou, quantos carregaram a página'] };
-const DO_GASTO = ['custo', 'lucro', 'roas', 'roi', 'margem', 'cpa', 'ic', 'custo_ic', 'ic_venda', 'visitas', 'visita_venda', 'cliques', 'cpc', 'ctr', 'cpm', 'impressoes', 'gancho', 'segura', 'conexao'];
+const COLS = { ...Object.fromEntries(Object.entries(COLUNAS).filter(([k]) => !['orcamento', 'lance'].includes(k))), pedidos: ['Pedidos', num, null, 1], aprovacao: ['Aprovação', pct, 'Vendas aprovadas sobre todos os pedidos', 1], bruto: ['Bruto', reais, 'O que os clientes pagaram', 1], conexao: ['Conexão', pct, 'De quem clicou, quantos carregaram a página'] };
+const DO_GASTO = ['custo', 'lucro', 'roas', 'roi', 'margem', 'cpa', 'ic', 'ic_meta', 'custo_ic', 'ic_venda', 'visitas', 'visitas_meta', 'visita_venda', 'cliques', 'cpc', 'ctr', 'cpm', 'impressoes', 'gancho', 'segura', 'corpo', 'conexao'];
 let cols = (() => { try { const c = JSON.parse(lembrar.ler('clave_cols_rel')).filter((k) => COLS[k]); return c.length ? c : PADRAO; } catch { return PADRAO; } })();
 const visao = { relatorios: { por: 'dia', ver: 'lucro' }, utms: { por: 'anuncio', ver: 'vendas' } };
 const ordem = { por: null, k: 'receita', desce: true };
@@ -51,8 +51,8 @@ const montar = (qual, divisoes) => async () => {
 
     const somaDe = (k) => linhas.reduce((s, l) => s + Number(l[k] ?? 0), 0);
     const div = (a, b) => (b ? a / b : null);
-    const s = Object.fromEntries(['vendas', 'receita', 'custo', 'pedidos', 'pendentes', 'bruto', 'ic', 'visitas', 'cliques', 'impressoes'].map((k) => [k, somaDe(k)]));
-    const total = { ...s, lucro: s.receita - s.custo, roas: div(s.receita, s.custo), cpa: div(s.custo, s.vendas), margem: div(s.receita - s.custo, s.receita), roi: div(s.receita - s.custo, s.custo), ticket: div(s.receita, s.vendas), aprovacao: div(s.vendas, s.pedidos), custo_ic: div(s.custo, s.ic), cpc: div(s.custo, s.cliques), ctr: div(s.cliques, s.impressoes), cpm: div(s.custo * 1000, s.impressoes), conexao: div(s.visitas, s.cliques), ic_venda: div(s.vendas, s.ic), visita_venda: div(s.vendas, s.visitas) };
+    const s = Object.fromEntries(['vendas', 'receita', 'custo', 'pedidos', 'pendentes', 'bruto', 'ic', 'ic_meta', 'visitas', 'visitas_meta', 'cliques', 'impressoes', 'video_3s', 'video_75'].map((k) => [k, somaDe(k)]));
+    const total = { ...s, lucro: s.receita - s.custo, roas: div(s.receita, s.custo), cpa: div(s.custo, s.vendas), margem: div(s.receita - s.custo, s.receita), roi: div(s.receita - s.custo, s.custo), ticket: div(s.receita, s.vendas), aprovacao: div(s.vendas, s.pedidos), custo_ic: div(s.custo, s.ic), cpc: div(s.custo, s.cliques), ctr: div(s.cliques, s.impressoes), cpm: div(s.custo * 1000, s.impressoes), conexao: div(s.visitas, Math.max(s.cliques, s.visitas)), ic_venda: div(s.vendas, s.ic), visita_venda: div(s.vendas, s.visitas), gancho: div(s.video_3s, s.impressoes), segura: div(s.video_75, s.impressoes), corpo: div(s.vendas, s.video_75) };
     if (v.por === 'produto') { delete total.pedidos; delete total.vendas; total.ticket = null; total.aprovacao = null; } // uma compra com dois produtos conta nos dois
 
     const caixa = el('div');
@@ -61,7 +61,7 @@ const montar = (qual, divisoes) => async () => {
     const desenhar = () => {
       const cabeca = (k, nome, ajuda) => el('th', { scope: 'col', title: ajuda, 'aria-sort': ordem.k === k ? (ordem.desce ? 'descending' : 'ascending') : null }, el('button', { type: 'button', onclick: () => { ordem.desce = ordem.k === k ? !ordem.desce : true; ordem.k = k; desenhar(); } }, nome + (ordem.k === k ? (ordem.desce ? ' ↓' : ' ↑') : '')));
       const nomeDa = (l) => { const t = rotulo(v.por, l); return nada(l.id) && VAZIO[v.por] && !['fonte', 'dashboard'].includes(v.por) ? el('a', { href: rota('vendas') }, t) : t; };
-      caixa.replaceChildren(linhas.length ? el('div', { class: 'rolagem' }, el('table', {}, el('thead', {}, el('tr', {}, cabeca(null, divisoes[v.por]), mostra.map((k) => cabeca(k, COLS[k][0], COLS[k][2])))),
+      caixa.replaceChildren(linhas.length ? el('div', { class: 'rolagem' }, el('table', { class: 'grelha' }, el('thead', {}, el('tr', {}, cabeca(null, divisoes[v.por]), mostra.map((k) => cabeca(k, COLS[k][0], COLS[k][2])))),
         el('tbody', {}, ordenadas().map((l) => el('tr', {}, el('td', { title: l.nome ?? null }, nomeDa(l), v.por === 'conjunto' || v.por === 'anuncio' ? el('small', { class: 'fraco bloco' }, l.campanha) : null), mostra.map((k) => el('td', { class: cor(k, valor(l, k)) }, COLS[k][1](valor(l, k))))))),
         el('tfoot', {}, el('tr', {}, el('td', {}, 'Total'), mostra.map((k) => el('td', { class: cegaOu(k) ? '' : cor(k, total[k]) }, k in total && !cegaOu(k) ? COLS[k][1](total[k]) : '')))))) : vazio('Nada neste período.'));
     };

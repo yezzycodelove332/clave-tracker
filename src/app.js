@@ -75,7 +75,9 @@ function periodo(url, agora) {
   const ate = q('ate') ?? de;
   if (!ehDia(de) || !ehDia(ate) || de > ate || somaDias(de, 1500) < ate) throw new Recusa('Período inválido.');
   const dash = q('dash');
-  return { de, ate, dash: dash === 'geral' ? null : dash, semImposto: q('imposto') === '0', conta: q('conta'), fonte: q('fonte'), plataforma: q('plataforma'), produto: q('produto', 200) };
+  const contas = (q('conta', 6000) ?? '').split(',').filter(Boolean); // uma conta ou várias: "1,2,3"
+  if (contas.length > 200) throw new Recusa('Marque até 200 contas de cada vez.');
+  return { de, ate, dash: dash === 'geral' ? null : dash, semImposto: q('imposto') === '0', conta: contas.length > 1 ? contas : contas[0] ?? null, fonte: q('fonte'), plataforma: q('plataforma'), produto: q('produto', 200) };
 }
 
 // Devolve a resposta quando o pedido para na porta, e null quando ele pode passar.

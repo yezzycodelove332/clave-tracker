@@ -1,5 +1,5 @@
 // Consultas das telas de número. Cada função recebe { db, env, q, p, corpo, agora } e devolve o que vai para a tela.
-import { deJson, economizar, lerAjuste, linhas, rodar, todas, uma } from './banco.js';
+import { ajustesDe, deJson, economizar, lerAjuste, linhas, rodar, todas, uma } from './banco.js';
 import { cartoesDe, dashboards } from './dashboards.js';
 import { metasDoDia } from './dinheiro.js';
 import { TRAVAS } from './envio.js';
@@ -46,15 +46,16 @@ export default {
 
   async 'GET inicio'({ db, env, agora }) {
     const hoje = diaDe(agora);
-    const [lista, contas, desde, avisos, geral, nomeGeral, acoes, v] = await Promise.all([dashboards(db),
-      linhas(db, `SELECT c.id, c.nome, c.moeda, c.situacao, c.ativa, c.imposto_pct, c.gasto_em, c.erro, c.historico_dia, c.meses_em, c.perfil_id, p.nome AS perfil, p.vence_em
+    const [lista, contas, desde, avisos, ajustes, v] = await Promise.all([dashboards(db),
+      linhas(db, `SELECT c.id, c.nome, c.moeda, c.situacao, c.ativa, c.imposto_pct, c.gasto_em, c.erro, c.historico_dia, c.meses_em, c.perfil_id, c.permanente, p.nome AS perfil, p.vence_em
       FROM contas c LEFT JOIN perfis p ON p.id = c.perfil_id ORDER BY c.ativa DESC, c.nome`), comeco(db),
       uma(db, `SELECT (SELECT COUNT(DISTINCT v.grupo) FROM vendas v WHERE ${SEM_DONA} AND v.dia >= ?1) AS sem_dash, (SELECT COUNT(*) FROM avisos_recebidos WHERE tipo = 'duvida') AS duvidas,
         (SELECT COUNT(*) FROM notificacoes WHERE id > CAST(COALESCE((SELECT valor FROM ajustes WHERE chave = 'lidas'), '0') AS INTEGER)) AS novas,
         (SELECT COUNT(*) FROM webhooks) AS webhooks, (SELECT MAX(ultimo_em) FROM webhooks) AS ultimo_aviso`, somaDias(hoje, -30)),
-      lerAjuste(db, 'cartoes_geral'), lerAjuste(db, 'nome_geral'), lerAjuste(db, 'acoes'), versao(db)]);
+      linhas(db, "SELECT chave, valor FROM ajustes WHERE chave IN ('cartoes_geral', 'nome_geral', 'codigo_geral', 'ic_geral', 'acoes')"), versao(db)]);
+    const { cartoes_geral: geral, nome_geral: nome = null, codigo_geral: codigo, ic_geral: ic, acoes } = ajustesDe({ results: ajustes });
     const daGeral = cartoesDe(geral);
-    return { hoje, comeco: desde, dashboards: lista, contas, avisos, cartoes_geral: daGeral.cartoes, celular_geral: daGeral.cartoes_celular, nome_geral: nomeGeral ?? null, acoes: acoes === '1', local: env.LOCAL === '1', tem_token: Boolean(env.META_TOKEN), versao: v };
+    return { hoje, comeco: desde, dashboards: lista, contas, avisos, cartoes_geral: daGeral.cartoes, celular_geral: daGeral.cartoes_celular, nome_geral: nome, codigo_geral: codigo, ic_geral: deJson(ic, null), acoes: acoes === '1', local: env.LOCAL === '1', tem_token: Boolean(env.META_TOKEN), versao: v };
   },
 
   async 'GET painel'({ db, p, agora }) {
@@ -93,11 +94,11 @@ export default {
     const id = String(corpo.id ?? '');
     if (!(await uma(db, 'SELECT id FROM vendas WHERE id = ?', id))) throw new Recusa('Venda não encontrada.', 404);
     if (typeof corpo.fora === 'boolean') await rodar(db, 'UPDATE vendas SET fora = ? WHERE id = ? AND fora <> 2', Number(corpo.fora), id);
-    if ('objeto' in corpo && !(await ligarNaMao(db, id, corpo.objeto ? String(corpo.objeto) : null))) throw new Recusa('Não achei esse anúncio ou campanha.');
+    if ('objeto' in corpo && !(await ligarNaMao(db, id, corpo.objeto ? String(corpo.objeto) : null))) throw new Recusa('Não achei esse ID nas suas contas ligadas. Confira se ele veio inteiro e se a conta do anúncio está ligada.');
     return vendaInteira(db, id);
   },
   async 'POST atualizar'({ env, corpo, agora }) {
     const desde = Number(corpo.desde);
-    return rodada(env, { agora, desde: desde > 0 ? Math.min(desde, agora) : null });
+    return rodada(env, { agora, desde: desde > 0 ? Math.min(desde, agora) : null, naTroca: corpo.naTroca === true, conta: corpo.conta ? String(corpo.conta) : null, tipo: corpo.tipo ? String(corpo.tipo) : null });
   },
 };

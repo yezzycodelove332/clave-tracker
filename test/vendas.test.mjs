@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { linhas, rodar, uma } from '../src/banco.js';
+import { listarVendas } from '../src/painel.js';
 import { diaDe } from '../src/tempo.js';
 import { converterPendentes, ligarNaMao } from '../src/vendas.js';
-import { AGORA, chegar, conta, contar, novo, objeto, UTMS, wiven } from './apoio.mjs';
+import { AGORA, antiga, chegar, conta, contar, novo, objeto, UTMS, wiven } from './apoio.mjs';
 
 test('aviso de venda: ciclo normal, repetido e fora de ordem', async () => {
   const db = await novo();
@@ -112,6 +113,96 @@ test('order bump em pedido separado conta junto com a compra principal', async (
   const v = await chegar(db, cakto('BBB', { offer_type: 'orderbump', parent_order: 'AAA' }), { plataforma: 'cakto' });
   assert.equal(v.grupo, 'cakto:AAA');
   assert.deepEqual(await uma(db, 'SELECT COUNT(DISTINCT grupo) AS pedidos, SUM(bruto) AS bruto FROM vendas'), { pedidos: 1, bruto: 2000 });
+});
+
+// O upsell da Wiven é um pedido novo, que não diz de qual compra saiu.
+const pedir = (tx, produto, { minuto = 0, paga = true, cliente = {}, ...extra } = {}) => wiven(paga ? 'TRANSACTION_PAID' : 'TRANSACTION_CREATED', { client: { name: 'Maria das Dores', email: 'maria.dores@gmail.com', phone: '11999990000', ...cliente }, orderItems: [{ price: 10, product: { id: produto, name: produto } }], ...extra },
+  { id: tx, status: paga ? 'COMPLETED' : 'PENDING', amount: 10, commissionAmount: 9, createdAt: new Date(CRIADA + minuto * 60e3).toISOString() });
+const noMinuto = (db, minuto, corpo, x = {}) => chegar(db, corpo, { agora: CRIADA + minuto * 60e3, ...x });
+const somas = (db) => uma(db, "SELECT COUNT(DISTINCT grupo) AS vendas, SUM(bruto) AS bruto FROM vendas WHERE situacao = 'paga'");
+
+test('upsell é da mesma compra: uma venda só, com o dinheiro somado e o anúncio dela', async () => {
+  const db = await novo();
+  await noMinuto(db, 1, pedir('a', 'Front', { trackProps: UTMS }));
+  const pix = await noMinuto(db, 4, pedir('b', 'Upsell', { minuto: 4, paga: false }));
+  assert.deepEqual([pix.grupo, pix.upsell, pix.via, pix.campanha_id, pix.utm_campaign], ['wiven:a', true, 'utm', '120000000000000001', UTMS.utm_campaign]);
+  assert.deepEqual(await somas(db), { vendas: 1, bruto: 1000 });
+  assert.deepEqual([(await noMinuto(db, 9, pedir('b', 'Upsell', { minuto: 4 }))).upsell, (await noMinuto(db, 12, pedir('c', 'Outro upsell', { minuto: 12 }))).grupo], [true, 'wiven:a']);
+  assert.deepEqual(await somas(db), { vendas: 1, bruto: 3000 });
+  assert.equal((await uma(db, "SELECT comprador FROM vendas WHERE id = 'wiven:a'")).comprador.includes('@'), false, 'o e-mail não fica guardado');
+  // O reembolso do front não desfaz a venda do upsell.
+  await noMinuto(db, 20, { ...pedir('a', 'Front'), event: 'TRANSACTION_REFUNDED', transaction: { ...pedir('a', 'Front').transaction, status: 'REFUNDED' } });
+  assert.deepEqual(await somas(db), { vendas: 1, bruto: 2000 });
+});
+
+test('upsell que chega antes do aviso da compra principal também junta', async () => {
+  const db = await novo();
+  await noMinuto(db, 0, pedir('a', 'Front', { paga: false, trackProps: UTMS }));
+  assert.equal((await noMinuto(db, 3, pedir('b', 'Upsell', { minuto: 3 }))).grupo, 'wiven:b', 'a principal ainda não está paga');
+  assert.equal((await noMinuto(db, 5, pedir('b2', 'Upsell', { minuto: 4 }))).grupo, 'wiven:b2');
+  assert.equal((await noMinuto(db, 6, pedir('a', 'Front'))).upsell, false);
+  assert.deepEqual(await linhas(db, 'SELECT id, grupo, campanha_id FROM vendas ORDER BY id'), [['a', 'a', true], ['b', 'a', true], ['b2', 'b2', false]].map(([id, g, tem]) => ({ id: 'wiven:' + id, grupo: 'wiven:' + g, campanha_id: tem ? '120000000000000001' : null })), 'o mesmo produto duas vezes são duas compras');
+});
+
+test('Pix pago no meio da gravação do Pix gerado: cada aviso fala só da situação dele', async () => {
+  const db = await novo();
+  let paga = null;
+  const lento = { ...db, batch: async (l) => { const r = await db.batch(l); if (!paga && await contar(db, 'vendas')) { paga = 1; paga = await noMinuto(db, 2, pedir('a', 'Novo')); } return r; } };
+  const gerado = await noMinuto(lento, 1, pedir('a', 'Novo', { paga: false }));
+  assert.deepEqual([gerado.situacao, paga.situacao, paga.mudou], ['pendente', 'paga', true]);
+});
+
+test('dia importado já dividido por campanha: a venda não é ligada de novo', async () => {
+  const db = await novo();
+  await conta(db, '1'); await objeto(db, '880009', 'campanha', '1', 'Escolhida');
+  await noMinuto(db, 1, pedir('a', 'Front'));
+  await antiga(db, '2026-12-24', { campanha_id: '' });
+  assert.equal((await listarVendas(db, '2026-12-24', '2026-12-24', { filtro: 'sem_anuncio' })).total, 1, 'total sem campanha não diz nada');
+  await antiga(db, '2026-12-24', { campanha_id: '880009' });
+  await assert.rejects(ligarNaMao(db, 'wiven:a', '880009'), /já dividido por campanha/);
+  assert.equal((await listarVendas(db, '2026-12-24', '2026-12-24', { filtro: 'sem_anuncio' })).total, 0);
+  assert.equal((await listarVendas(db, '2026-12-24', '2026-12-24')).itens[0].motivo, 'Só no total do dia');
+});
+
+test('dizer de onde veio a compra vale também para o upsell dela', async () => {
+  const db = await novo();
+  await conta(db, '1');
+  await objeto(db, '880009', 'campanha', '1', 'Escolhida');
+  await noMinuto(db, 1, pedir('a', 'Front')); await noMinuto(db, 5, pedir('b', 'Upsell', { minuto: 5 }));
+  const origens = () => linhas(db, 'SELECT campanha_id, via FROM vendas ORDER BY id');
+  await ligarNaMao(db, 'wiven:a', '880009');
+  assert.deepEqual(await origens(), [{ campanha_id: '880009', via: 'manual' }, { campanha_id: '880009', via: 'manual' }]);
+  await ligarNaMao(db, 'wiven:a', null);
+  assert.deepEqual(await origens(), [{ campanha_id: null, via: null }, { campanha_id: null, via: null }]);
+});
+
+test('só junta o que é da mesma pessoa, da mesma oferta e logo depois', async () => {
+  const separado = async (o, extra = {}) => {
+    const db = await novo();
+    await noMinuto(db, 1, pedir('a', 'Front', { trackProps: UTMS, ...o.antes }));
+    await noMinuto(db, o.minuto ?? 5, pedir('b', o.produto ?? 'Upsell', { minuto: o.minuto ?? 5, ...extra }), o.x);
+    return (await somas(db)).vendas;
+  };
+  assert.equal(await separado({}), 1);
+  assert.equal(await separado({ minuto: 120 }), 1);
+  assert.equal(await separado({ minuto: 122 }), 2, 'mais de duas horas');
+  assert.equal(await separado({ minuto: -122 }), 2, 'pedido de muito antes');
+  assert.equal(await separado({ produto: 'FRONT' }), 2, 'comprou o mesmo de novo');
+  assert.equal(await separado({}, { cliente: { email: 'joana@gmail.com' } }), 2, 'outro e-mail');
+  assert.equal(await separado({}, { cliente: { name: 'Joana Lima' } }), 2, 'mesmo e-mail com outro nome');
+  assert.equal(await separado({}, { trackProps: { ...UTMS, utm_campaign: 'x|120000000000000009' } }), 2, 'outra campanha');
+  assert.equal(await separado({ antes: { paga: false } }), 1, 'só o que foi pago conta');
+  const semContato = { cliente: { email: 'sememail@teste.com', phone: '' } };
+  assert.equal(await separado({ antes: semContato }, semContato), 2, 'sem saber quem é, não junta');
+  assert.equal(await separado({ antes: { cliente: { email: '' } } }, { cliente: { email: '' } }), 1, 'sem e-mail, vale o telefone');
+});
+
+test('o upsell fica na dashboard da compra principal', async () => {
+  const db = await novo();
+  await rodar(db, "INSERT INTO dashboards (id, nome, criada_em) VALUES ('of', 'Oferta', 1), ('ou', 'Outra', 1)");
+  await rodar(db, "INSERT INTO produtos (nome, dash_id, como, visto_em) VALUES ('Front', 'of', 'escolhido', 1), ('De outra', 'ou', 'escolhido', 1)");
+  await noMinuto(db, 1, pedir('a', 'Front'));
+  assert.deepEqual([(await noMinuto(db, 5, pedir('b', 'Upsell', { minuto: 5 }))).dash_id, (await noMinuto(db, 6, pedir('c', 'De outra', { minuto: 6 }))).grupo], ['of', 'wiven:c']);
 });
 
 test('venda em outra moeda: usa a cotação do dia, ou espera por ela', async () => {

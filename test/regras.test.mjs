@@ -9,7 +9,7 @@ import { conferirRegra, janela, novoValor, rodarRegras, venceu } from '../src/re
 import { relatorioDoDia } from '../src/avisar.js';
 import { puxarObjetos } from '../src/meta.js';
 import { emDinheiro } from '../src/texto.js';
-import { AGORA, ambiente, CELULAR, conta, contar, gastar, HOJE, objeto, TOKEN, UTMS, wiven } from './apoio.mjs';
+import { AGORA, ambiente, conta, contar, gastar, HOJE, objeto, TOKEN, UTMS, wiven } from './apoio.mjs';
 
 const regra = (x = {}) => ({ nivel: 'campanha', alvo: { situacao: 'ativas' }, periodo: 'hoje', cada: 30, limite: 1, condicoes: [{ metrica: 'custo', op: 'maior', valor: 5000 }, { metrica: 'vendas', op: 'igual', valor: 0 }], acao: { tipo: 'pausar' }, ...x });
 const paga = (id, extra = {}) => wiven('TRANSACTION_PAID', { trackProps: UTMS, ...extra }, { id, status: 'COMPLETED' });
@@ -142,7 +142,11 @@ test('ligar anúncio de campanha parada: mostra que ele segue parado', async () 
   await c.mandar('acoes', { ligar: true });
   const r = await c.mandar('objeto', { id: '880003', tipo: 'ligar' });
   assert.deepEqual([r.ligado, r.situacao], [1, 'CAMPAIGN_PAUSED']);
-  assert.equal((await uma(c.db, 'SELECT objetos_em FROM contas')).objetos_em, null);
+  const marca = async () => (await uma(c.db, 'SELECT objetos_em FROM contas')).objetos_em;
+  const primeira = await marca();
+  assert.ok(primeira < 0, 'a conta fica marcada para ser lida de novo');
+  await c.mandar('objeto', { id: '880003', tipo: 'ligar' });
+  assert.ok(await marca() < primeira, 'cada mudança deixa a sua marca, mesmo no mesmo instante');
 });
 
 test('mudança recusada pela Meta: o painel não finge que mudou', async () => {
@@ -316,24 +320,4 @@ test('resumo do dia: uma vez em cada horário escolhido', async () => {
   const { lista: [n] } = await c.pegar('notificacoes');
   assert.equal(n.titulo, 'Hoje até as 12h');
   assert.match(n.texto, /Líquido R\$ 27,35\nGasto R\$ 240,00\nLucro -R\$ 212,65\n1 venda\n/);
-});
-
-const HTML = `<html><script async src="https://clave.test/t.js"></script><script>fbq('init', '555000111222');</script><script src="https://cdn.utmify.com.br/x.js"></script>
-  <a href="https://checkout.loja.com/abc?offer=1">Comprar</a><a href="https://checkout.loja.com/abc?offer=2">2</a><img src="https://x.com/checkout.png"></html>`;
-test('testar página: confere o código e mostra o que chegou, sem sujar os números', async () => {
-  const pedidos = [];
-  const c = await ambiente({ BUSCAR: async (url) => { pedidos.push(url); return url.includes('/r') ? { ok: false, status: 301, headers: new Headers({ location: 'https://loja.com.br/final' }) } : { ok: true, status: 200, headers: new Headers(), text: async () => HTML }; } });
-  for (const ruim of ['http://loja.com.br', 'https://127.0.0.1/', 'https://localhost', 'https://10.0.0.1/', 'https://intranet', 'https://loja.com.br:8080/', '', 'https://metadata.google.internal/']) assert.equal((await c.post('testar', { endereco: ruim })).status, 400, ruim);
-  assert.equal(pedidos.length, 0);
-  await c.mandar('sites', { site: 'loja.com.br' });
-  const t = await c.mandar('testar', { endereco: 'loja.com.br/r' });
-  assert.deepEqual([t.script, t.links, t.checkouts, t.pixels, t.utmify, t.utmify_pixel, t.liberado, t.pagina], [1, 2, ['checkout.loja.com'], ['555000111222'], true, false, true, 'https://loja.com.br/final']);
-  const u = new URL(t.abrir);
-  assert.equal(u.searchParams.get('clave_teste'), t.codigo);
-  await c.pedir('POST', '/e', { corpo: { id: 'evento-0001', v: 'visitante-01', t: 'visita', k: t.codigo, u: { utm_content: u.searchParams.get('utm_content') }, x: ['555000111222', '<b>', 'utmify'], l: { links: 2, utm: 2 } }, cabecalhos: { origin: 'https://loja.com.br', 'user-agent': CELULAR } });
-  const { teste } = await c.pegar('pagina');
-  assert.deepEqual([teste.passos.length, teste.passos[0].utm, teste.passos[0].com_utm, teste.passos[0].outros], [1, true, 2, ['555000111222', 'utmify']]);
-  assert.equal(await contar(c.db, 'eventos'), 0);
-  await c.mandar('sites', { site: 'loja.com.br', remover: true });
-  assert.equal((await c.pegar('pagina')).teste.liberado, false);
 });

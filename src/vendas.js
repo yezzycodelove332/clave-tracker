@@ -2,13 +2,17 @@
 import { consulta, juntas, linhas, rodar, uma } from './banco.js';
 import { deQuemE, pelasPalavras } from './dashboards.js';
 import { quantoSai } from './dinheiro.js';
+import { cifra, email, telefone } from './pessoa.js';
+import { Recusa } from './recusa.js';
 import { diaDe, horaDe } from './tempo.js';
+import { normal, semAcento } from './texto.js';
 import { origem } from './utm.js';
 
 // Um aviso atrasado nunca rebaixa a venda: "criada" que chega depois de "paga" não desfaz o pagamento.
 export const PESO = { pendente: 1, expirada: 2, recusada: 2, paga: 3, reembolsada: 4, contestada: 5 };
 const JANELA = 30 * 60e3;
 const SEMANA = 7 * 864e5;
+const PRAZO_DO_UPSELL = 2 * 3600e3; // depois de pagar a primeira compra
 
 // Cotação do dia da venda; em fim de semana e feriado, a última antes dele.
 const cotacao = async (db, moeda, dia) => (moeda === 'BRL' ? 1
@@ -40,7 +44,7 @@ const refazer = async (db, venda) => ({ ...(await acertar(db, venda.id))[1], sit
 
 export const codigoDa = (prefixo, id) => `${prefixo}:${id}`;
 // junto: o que gravar na mesma ida ao banco que a venda.
-export async function registrarVenda(db, v, agora, { plataforma, prefixo = plataforma, webhook = null, junto = [] } = {}) {
+export async function registrarVenda(db, v, agora, { plataforma, prefixo = plataforma, webhook = null, contato = null, junto = [] } = {}) {
   const u = v.utms ?? {};
   const id = codigoDa(prefixo, v.id);
   const dia = diaDe(v.criada_em);
@@ -54,12 +58,12 @@ export async function registrarVenda(db, v, agora, { plataforma, prefixo = plata
     bruto_moeda: moeda === 'BRL' ? null : bruto, liquido_moeda: moeda === 'BRL' ? null : liquido, oferta: v.oferta ?? null, produto: v.produto ?? null, itens: JSON.stringify(v.itens ?? []), cliente: v.cliente ?? null,
     utm_source: u.utm_source ?? null, utm_medium: u.utm_medium ?? null, utm_campaign: u.utm_campaign ?? null, utm_content: u.utm_content ?? null, utm_term: u.utm_term ?? null, src: u.src ?? null, sck: u.sck ?? null,
     fonte: v.fonte ?? null, campanha_id: v.campanha_id ?? null, conjunto_id: v.conjunto_id ?? null, anuncio_id: v.anuncio_id ?? null,
-    via: v.anuncio_id || v.conjunto_id || v.campanha_id ? 'utm' : null, visitante: v.visitante ?? null, atualizada_em: agora,
+    via: v.anuncio_id || v.conjunto_id || v.campanha_id ? 'utm' : null, visitante: v.visitante ?? null, comprador: await quemComprou(contato, moeda), atualizada_em: agora,
     fora: await jaImportado(db, plataforma, dia, agora) ? 2 : 0, // só vale para o pedido que ainda não estava aqui
   };
   const colunas = Object.keys(linha);
   // Aviso sem a informação não apaga a que já existe.
-  const manter = ['oferta', 'produto', 'cliente', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck', 'visitante', 'paga_em']
+  const manter = ['oferta', 'produto', 'cliente', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck', 'visitante', 'comprador', 'paga_em']
     .map((c) => `${c} = COALESCE(vendas.${c}, excluded.${c})`).join(', ');
   // A mesma venda pode chegar por dois endereços. O de uma oferta diz de quem ela é; o da Geral, não.
   const deUma = (t) => `(SELECT w.dash_id FROM webhooks w WHERE w.id = ${t}.webhook_id) IS`;
@@ -80,12 +84,44 @@ export async function registrarVenda(db, v, agora, { plataforma, prefixo = plata
       itens = CASE WHEN excluded.itens <> '[]' THEN excluded.itens ELSE vendas.itens END,
       ${valores}, ${manter}, ${porOnde}, ${ids}, fonte = COALESCE(excluded.fonte, vendas.fonte),
       via = CASE WHEN vendas.via = 'manual' THEN 'manual' WHEN excluded.via = 'utm' THEN 'utm' ELSE vendas.via END,
-      atualizada_em = excluded.atualizada_em`, ...Object.values(linha)), completar(db, id), ligarPeloVisitante(db, id)], junto);
+      atualizada_em = excluded.atualizada_em`, ...Object.values(linha)), completar(db, id), ligarPeloVisitante(db, id)], [daMesmaPessoa(db, id), ...junto]);
   const [antes, ligou] = [r[0].results[0], r[3].meta.changes > 0];
-  const depois = !ligou && await ligarPeloClique(db, venda) ? await refazer(db, venda) : venda;
+  const perto = r.at(-1 - junto.length).results;
+  const principal = perto.find((p) => ehUpsell(p, venda, perto));
+  if (principal) await juntarNaPrincipal(db, venda, principal);
+  const depois = principal || (!ligou && await ligarPeloClique(db, venda)) ? await refazer(db, venda) : venda;
+  // O aviso da compra principal atrasou e o upsell chegou antes dela.
+  for (const u of principal ? [] : [...perto].reverse()) if (ehUpsell(depois, u, perto)) { await juntarNaPrincipal(db, u, depois); await refazer(db, u); u.grupo = depois.id; }
   if (depois.fora === 2 && voltou(depois.situacao) && !voltou(antes?.situacao)) await descontar(db, depois);
-  return { ...depois, mudou: antes?.situacao !== depois.situacao };
+  return { ...depois, mudou: antes?.situacao !== depois.situacao, upsell: depois.grupo !== linha.grupo };
 }
+
+// ---------- Upsell ----------
+// Ele chega como um pedido novo, que não diz de qual compra saiu. Vale pelo e-mail (ou telefone) de quem comprou.
+async function quemComprou(c, moeda) {
+  const quem = email(c?.email) ?? telefone(c?.telefone, { ddi: c?.ddi, ddd: c?.ddd, pais: moeda === 'BRL' ? 'BR' : null });
+  return quem ? (await cifra(quem)).slice(0, 24) : null;
+}
+const daMesmaPessoa = (db, id) => consulta(db, `SELECT o.id, o.grupo, o.situacao, o.criada_em, o.paga_em, o.itens, o.cliente, o.campanha_id, o.via, o.dash_id
+  FROM vendas v CROSS JOIN vendas o ON o.dia IN (date(v.dia, '-1 day'), v.dia, date(v.dia, '+1 day')) AND o.comprador = v.comprador AND o.plataforma = v.plataforma AND o.fora = 0 AND o.id <> v.id
+  WHERE v.id = ? AND v.fora = 0 ORDER BY o.criada_em DESC`, id);
+const produtosDe = (v) => JSON.parse(v.itens ?? '[]').map((i) => normal(i.nome)).filter(Boolean);
+const semBriga = (a, b) => !a || !b || a === b;
+const certa = (v) => (v.via === 'provavel' ? null : v.campanha_id);
+// p: a primeira compra, já paga. u: o que a mesma pessoa pediu logo depois. O mesmo produto de novo é outra compra; outro nome ou outra oferta, também.
+function ehUpsell(p, u, perto) {
+  if (p.situacao !== 'paga' || p.id !== p.grupo || u.id !== u.grupo || u.criada_em < p.criada_em || u.criada_em > (p.paga_em ?? p.criada_em) + PRAZO_DO_UPSELL) return false;
+  const [levou, quer] = [[p, ...perto.filter((x) => x.grupo === p.id && x.id !== u.id)].flatMap(produtosDe), produtosDe(u)];
+  const nome = (v) => semAcento(v.cliente).trim().split(/\s+/)[0];
+  return quer.length > 0 && !quer.some((x) => levou.includes(x)) && semBriga(nome(p), nome(u)) && semBriga(certa(p), certa(u)) && semBriga(p.dash_id, u.dash_id);
+}
+// O que já estava junto com o upsell vai com ele. Sem origem própria, ele fica com a da compra principal.
+const juntarNaPrincipal = (db, u, p) => juntas(db, [
+  consulta(db, `UPDATE vendas SET visitante = p.visitante, via = p.via, fonte = p.fonte, campanha_id = p.campanha_id, conjunto_id = p.conjunto_id, anuncio_id = p.anuncio_id,
+      ${UTMS.map((c) => `${c} = COALESCE(vendas.${c}, p.${c})`).join(', ')}
+    FROM (SELECT * FROM vendas WHERE id = ?2) p WHERE vendas.id = ?1 AND p.via IS NOT NULL AND (vendas.via IS NULL OR vendas.via = 'provavel')`, u.id, p.id),
+  consulta(db, 'UPDATE vendas SET grupo = ?2 WHERE grupo = ?1', u.id, p.id)]);
+const UTMS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck'];
 
 // O anúncio diz a que conjunto e campanha pertence, mesmo que a UTM venha incompleta.
 export const completarPeloAnuncio = async (db, desde) => (await juntas(db, [completar(db, null, desde)]))[0];
@@ -123,10 +159,13 @@ async function ligarPeloClique(db, v) {
   return true;
 }
 
+// Dia importado que já veio dividido por campanha: a venda dele já está na conta de uma, só que o total não diz qual pedido é de qual.
+export const DIVIDIDA = `EXISTS (SELECT 1 FROM passado x WHERE x.plataforma = v.plataforma AND v.dia BETWEEN x.de AND x.ate AND x.campanha_id <> '' AND x.vendas > 0)`;
 // Você diz de qual campanha, conjunto ou anúncio a venda veio. Sem objeto, volta ao que a venda dizia.
 export async function ligarNaMao(db, id, objetoId) {
   const o = objetoId ? await uma(db, 'SELECT id, nivel, campanha_id, conjunto_id FROM objetos WHERE id = ?', objetoId) : null;
   if (objetoId && !o) return false;
+  if (objetoId && await uma(db, `SELECT 1 AS sim FROM vendas v WHERE v.id = ? AND ${DIVIDIDA}`, id)) throw new Recusa('Este dia foi importado já dividido por campanha, e esta venda está nessa conta. Ligar de novo contaria errado.');
   if (o) {
     // Se a visita era só um palpite, ela sai junto com o palpite.
     await rodar(db, "UPDATE vendas SET visitante = CASE WHEN via = 'provavel' THEN NULL ELSE visitante END, via = 'manual', fonte = COALESCE(fonte, 'FB'), campanha_id = ?, conjunto_id = ?, anuncio_id = ? WHERE id = ?",
@@ -138,6 +177,8 @@ export async function ligarNaMao(db, id, objetoId) {
       d.campanha_id || d.conjunto_id || d.anuncio_id ? 'utm' : null, d.fonte, d.campanha_id, d.conjunto_id, d.anuncio_id, id);
   }
   await acertar(db, id, [completar(db, id)]);
+  // A compra é uma só: o order bump e o upsell acompanham.
+  for (const x of await linhas(db, "SELECT id FROM vendas WHERE grupo = ? AND id <> grupo AND id <> ?", id, id)) await ligarNaMao(db, x.id, objetoId);
   return true;
 }
 

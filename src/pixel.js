@@ -52,7 +52,9 @@ export async function salvarPixel(env, d, agora) {
   if ('dash_id' in d) {
     dash = d.dash_id ? String(d.dash_id) : null;
     if (dash && !(await uma(db, 'SELECT id FROM dashboards WHERE id = ?', dash))) throw new Recusa('Essa dashboard não existe mais.');
-  } else if (!atual && await uma(db, 'SELECT id FROM dashboards LIMIT 1')) throw new Recusa('Diga de qual oferta é este pixel.');
+  }
+  // A soma de tudo não tem pixel: ele receberia as vendas de todas as ofertas misturadas. Só vale enquanto não há dashboard de oferta.
+  if (!dash && await uma(db, 'SELECT id FROM dashboards LIMIT 1')) throw new Recusa('Diga de qual oferta é este pixel. Sem isso, ele misturaria as vendas de todas.');
   const acesso = String(d.acesso ?? '').trim();
   if (acesso && !/^[\w|-]{40,600}$/.test(acesso)) throw new Recusa('Cole o código de acesso inteiro, sem espaços.');
   const perfil = 'perfil_id' in d ? (await uma(db, 'SELECT id FROM perfis WHERE id = ?', Number(d.perfil_id) || 0))?.id ?? null : atual?.perfil_id ?? null;

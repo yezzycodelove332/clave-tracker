@@ -1,7 +1,7 @@
 // Telas de configuração: dashboards, integrações, taxas, despesas, metas, regras e notificações.
 import { agir, liberado } from './agir.js';
 import { chavePublica, guardarAparelho, lerPreferencias, mandarTeste, salvarPreferencias } from './avisar.js';
-import { deJson, gravarVarias, lerAjuste, linhas, rodar, salvarAjuste, todas, uma } from './banco.js';
+import { consulta, deJson, gravarVarias, juntas, lerAjuste, linhas, rodar, salvarAjuste, todas, uma } from './banco.js';
 import { apagarDashboard, aplicar, dashboards, escolherProduto, ordenar, previa, salvarCartoes, salvarDashboard, situar } from './dashboards.js';
 import { cobrar } from './dinheiro.js';
 import { conferirPixel } from './conferir.js';
@@ -12,7 +12,7 @@ import { apagarPixel, EVENTOS, listarPixels, mudarModo, salvarPixel, umPixel } f
 import { PLATAFORMAS } from './plataformas.js';
 import { Recusa } from './recusa.js';
 import { METRICAS, rodarRegra, salvarRegra } from './regras.js';
-import { salvarSite, sitesLiberados, testarPagina } from './site.js';
+import { bloquearSite, salvarIc, sobreTeste, testarPagina, verTeste } from './site.js';
 import { acessoDa } from './tarefas.js';
 import { diaDe, ehDia, fimDoMes, mesDe, somaDias } from './tempo.js';
 import { limpar } from './utm.js';
@@ -79,7 +79,7 @@ export default {
   // Botão do Facebook. O endereço de volta é o próprio painel, e tem que ser igual ao cadastrado no app.
   'GET facebook': async ({ env, url }) => ({ app: await sugerirApp(env), volta: url.origin + '/' }),
   'POST facebook/app': async ({ env, corpo }) => { await guardarApp(env, corpo); return { ok: true }; },
-  'POST facebook/ida': async ({ db, env, corpo, url, agora }) => ({ endereco: await irAoFacebook(env, url.origin, agora, await dashOuNada(db, corpo.dash)) }),
+  'POST facebook/ida': async ({ db, env, corpo, url, agora }) => ({ endereco: await irAoFacebook(env, url.origin, agora, { app: corpo.app, dash: await dashOuNada(db, corpo.dash) }) }),
   'POST facebook/volta': ({ env, corpo, url, agora }) => voltarDoFacebook(env, corpo, url.origin, agora),
   async 'POST perfis/apagar'({ db, corpo }) {
     const id = Number(corpo.id) || 0;
@@ -113,21 +113,28 @@ export default {
   'POST aviso/reler': ({ db, corpo, agora }) => reler(db, Number(corpo.webhook) || 0, Number(corpo.depois_de) || 0, agora),
 
   // ---------- Página e pixel ----------
+  // O script, os endereços em que ele apareceu e o que chegou desde ontem.
   async 'GET pagina'({ db, url, p, agora }) {
-    const { sites, guardado, chegando, pixels, checkouts } = await todas({ sites: sitesLiberados(db), guardado: lerAjuste(db, 'teste_pagina'), pixels: linhas(db, 'SELECT numero, nome, dash_id FROM pixels ORDER BY id'),
-      checkouts: linhas(db, 'SELECT DISTINCT plataforma FROM webhooks WHERE ativo = 1'),
-      chegando: linhas(db, 'SELECT site, tipo, COUNT(*) AS n, MAX(em) AS em FROM eventos WHERE dia >= ? GROUP BY site, tipo', somaDias(diaDe(agora), -1)) });
-    const teste = deJson(guardado, null);
-    const daqui = teste && (!p.dash || teste.dash === p.dash); // o teste de uma dashboard não aparece na outra
-    return { sites, script: `${url.origin}/t.js`, teste: daqui ? { ...teste, liberado: sites.some((s) => s.site === teste.site) } : null, chegando, pixels, plataformas: checkouts.map((w) => w.plataforma) };
+    const ontem = somaDias(diaDe(agora), -1);
+    const { sites, outros, ...lido } = await todas({ sites: lerAjuste(db, 'sites'), outros: lerAjuste(db, 'outros'), pixels: linhas(db, 'SELECT nome, numero, dash_id, modo, livre FROM pixels ORDER BY id'),
+      // botao: o do último IC. O banco pega os campos soltos da mesma linha do MAX.
+      chegando: linhas(db, 'SELECT site, tipo, COUNT(*) AS n, SUM(anuncio_id IS NOT NULL) AS de_anuncio, MAX(em) AS em, botao FROM eventos WHERE dia >= ? GROUP BY site, tipo', ontem),
+      vendas: uma(db, "SELECT COUNT(DISTINCT grupo) AS n, COUNT(DISTINCT CASE WHEN via = 'utm' THEN grupo END) AS com_utm FROM vendas WHERE dia >= ?1 AND situacao = 'paga' AND fora = 0 AND (?2 IS NULL OR dash_id = ?2)", ontem, p.dash) });
+    return { ...lido, sites: deJson(sites, []), outros: deJson(outros, {}), script: `${url.origin}/t.js` };
   },
-  'POST sites': async ({ db, corpo }) => ({ sites: await salvarSite(db, corpo) }),
+  'POST pagina/site': async ({ db, corpo }) => { await bloquearSite(db, corpo); return { ok: true }; },
+  'POST pagina/ic': async ({ db, corpo }) => { await salvarIc(db, corpo); return { ok: true }; },
+  // Separado do de cima porque a tela de Testes pergunta de novo a cada 3 segundos.
+  async 'GET teste'({ db, p }) {
+    const [ajustes, ofertas, { results: pixels }] = await juntas(db, [...sobreTeste(db), consulta(db, 'SELECT numero, nome, dash_id, modo FROM pixels ORDER BY id')]);
+    return { teste: verTeste([ajustes, ofertas], p.dash), pixels };
+  },
   'POST testar': async ({ db, env, corpo, url, agora }) => testarPagina(env, String(corpo.endereco ?? '').trim(), url.origin, agora, await dashOuNada(db, corpo.dash)),
   async 'GET pixels'({ db, p, agora }) {
-    const { outros, ...lido } = await todas({ pixels: listarPixels(db, agora), outros: lerAjuste(db, 'outros'), sites: sitesLiberados(db),
+    const { outros, sites, ...lido } = await todas({ pixels: listarPixels(db, agora), outros: lerAjuste(db, 'outros'), sites: lerAjuste(db, 'sites'),
       ultimos: linhas(db, `SELECT e.id, e.em, e.evento, e.situacao, e.motivo, e.detalhe, e.venda_id, e.quando, e.tentativas, e.pixel_id, p.nome, v.produto, v.bruto FROM pixel_eventos e JOIN pixels p ON p.id = e.pixel_id LEFT JOIN vendas v ON v.id = e.venda_id WHERE ?1 IS NULL OR p.dash_id = ?1 ORDER BY e.id DESC LIMIT 40`, p.dash) });
     const desde = Math.min(...lido.pixels.filter((x) => x.modo !== 'desligado').map((x) => x.desde));
-    return { ...lido, eventos: EVENTOS, travas: Object.fromEntries(Object.entries(TRAVAS).map(([k, [texto, dura]]) => [k, { texto, dura }])), outros: deJson(outros, {}),
+    return { ...lido, sites: deJson(sites, []).filter((s) => !s.fora), eventos: EVENTOS, travas: Object.fromEntries(Object.entries(TRAVAS).map(([k, [texto, dura]]) => [k, { texto, dura }])), outros: deJson(outros, {}),
       // Venda sem dashboard não vai para pixel nenhum: não dá para saber de qual oferta ela é.
       sem_dash: Number.isFinite(desde) ? (await uma(db, "SELECT COUNT(DISTINCT grupo) AS n FROM vendas WHERE dia >= ? AND dash_id IS NULL AND situacao = 'paga' AND fora = 0 AND paga_em >= ?", somaDias(diaDe(agora), -7), Math.max(desde, agora - 7 * 864e5))).n : 0 };
   },

@@ -1,34 +1,61 @@
-// Sites que podem mandar números para cá, e o exame de uma página antes de rodar anúncio nela.
-import { deJson, lerAjuste, salvarAjuste, uma } from './banco.js';
+// A página de vendas: de qual oferta ela é, o que conta como IC nela, em que endereços o script apareceu, e o exame antes de rodar anúncio.
+import { ajustesDe, consulta, deJson, juntas, lerAjuste, rodar, salvarAjuste, uma } from './banco.js';
 import { Recusa } from './recusa.js';
 
-// Cada linha é { site, dash_id }: de qual oferta ele é, para a visita sem anúncio conhecido ir ao pixel certo.
-// O mesmo site pode estar em mais de uma dashboard. Aí o endereço não diz a oferta, e quem diz é o anúncio de cada visita.
-export const sitesLiberados = async (db) => deJson(await lerAjuste(db, 'sites'), []);
-export const donaDoSite = (lista, site) => { const dele = lista.filter((s) => s.site === site); return dele.length === 1 ? dele[0].dash_id ?? null : null; };
-const mesma = (a, b) => a.site === b.site && (a.dash_id ?? null) === (b.dash_id ?? null);
-const guardar = async (db, lista) => {
-  const nova = lista.filter((s, i) => lista.findIndex((o) => mesma(o, s)) === i).slice(0, 50);
-  await salvarAjuste(db, 'sites', JSON.stringify(nova));
-  return nova;
-};
-
-// Sem dash_id é a Geral. de: em qual dashboard ele estava, quando a mudança é de uma para outra.
-export async function salvarSite(db, { site, remover, dash_id: dash, de }) {
-  const nome = String(site ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').split(/[/:?#]/)[0];
-  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(nome)) throw new Recusa('Endereço inválido. Exemplo: minhaoferta.com.br');
-  const lista = await sitesLiberados(db);
-  if (remover) return guardar(db, lista.filter((s) => s.site !== nome || (dash !== undefined && !mesma(s, { site: nome, dash_id: dash || null }))));
-  if (dash === undefined && lista.some((s) => s.site === nome)) return lista;
-  const nova = { site: nome, dash_id: dash && await uma(db, 'SELECT id FROM dashboards WHERE id = ?', String(dash)) ? String(dash) : null };
-  // O que estava na Geral, sem oferta, passa a ser da dashboard que o adicionou.
-  const i = lista.findIndex((s) => mesma(s, { site: nome, dash_id: de || null }));
-  return guardar(db, i < 0 ? [...lista, nova] : lista.map((s, n) => (n === i ? nova : s)));
+// Tudo o que se precisa saber para reconhecer uma página: os códigos e as regras de cada oferta, e os endereços já vistos.
+export const sobrePaginas = (db, mais = 'outros') => [consulta(db, "SELECT chave, valor FROM ajustes WHERE chave IN ('sites', 'codigo_geral', 'ic_geral', ?)", mais), consulta(db, 'SELECT id, codigo, ic FROM dashboards')];
+export function lerPaginas([ajustes, { results: ofertas }]) {
+  const a = ajustesDe(ajustes);
+  return { ajustes: a, ofertas, sites: deJson(a.sites, []) };
 }
-// A dashboard foi apagada: o site continua liberado, na Geral, se não estiver em outra.
+// 'geral', o id da dashboard, ou null quando o código não é daqui.
+export const donoDoCodigo = ({ ajustes, ofertas }, codigo) => (!codigo ? null : codigo === ajustes.codigo_geral ? 'geral' : ofertas.find((d) => d.codigo === codigo)?.id ?? null);
+
+// Para a tela de Testes: o script sem código é o do modelo antigo.
+export const donoDoScript = (lido, codigo) => (codigo ? donoDoCodigo(lido, codigo) ?? 'outro' : 'antigo');
+
+// Vale o código que vem no script. Página de antes de existir código é reconhecida pelo endereço.
+// Devolve null quando não é página nossa: código desconhecido, ou endereço bloqueado.
+export function donaDaPagina(lido, codigo, site) {
+  const [dono, dele] = [donoDoCodigo(lido, codigo), lido.sites.filter((s) => s.site === site)];
+  if (dele.some((s) => s.fora) || (!dono && !dele.length)) return null;
+  const [deQuem, donas] = [dono === 'geral' ? null : dono, [...new Set(dele.map((s) => s.dash_id).filter(Boolean))]];
+  // O mesmo endereço em duas ofertas não diz de qual é: aí quem diz é o anúncio de cada visita.
+  return { dash: deQuem ?? (donas.length === 1 ? donas[0] : null), aprender: dono && !dele.some((s) => (s.dash_id ?? null) === deQuem) ? { site, dash_id: deQuem } : null };
+}
+// O endereço entra sozinho, na primeira visita. Em um comando só: duas visitas ao mesmo tempo não se apagam.
+export const aprenderSite = (db, novo) => consulta(db, `INSERT INTO ajustes (chave, valor) VALUES ('sites', json_array(json(?1)))
+  ON CONFLICT (chave) DO UPDATE SET valor = json_insert(valor, '$[#]', json(?1)) WHERE json_array_length(valor) < 200
+    AND NOT EXISTS (SELECT 1 FROM json_each(ajustes.valor) s WHERE json_extract(s.value, '$.site') = ?2 AND json_extract(s.value, '$.dash_id') IS ?3)`, JSON.stringify(novo), novo.site, novo.dash_id);
+
+const lerSites = async (db) => deJson(await lerAjuste(db, 'sites'), []);
+// Quem copia a sua página leva o script junto. Bloqueado, nada que venha daquele endereço conta, em oferta nenhuma.
+export async function bloquearSite(db, { site, fora }) {
+  const lista = await lerSites(db);
+  if (!lista.some((s) => s.site === site)) throw new Recusa('Esse endereço não está na lista.', 404);
+  await salvarAjuste(db, 'sites', JSON.stringify(lista.map(({ fora: estava, ...s }) => ((s.site === site ? fora === true : estava) ? { ...s, fora: 1 } : s))));
+}
+// A dashboard foi apagada: a página continua contando, na Geral.
 export async function soltarSites(db, dash) {
-  const lista = await sitesLiberados(db);
-  if (lista.some((s) => s.dash_id === dash)) await guardar(db, lista.filter((s) => s.dash_id !== dash || !lista.some((o) => o.site === s.site && o.dash_id !== dash)).map((s) => (s.dash_id === dash ? { ...s, dash_id: null } : s)));
+  const lista = await lerSites(db);
+  if (lista.some((s) => s.dash_id === dash)) await salvarAjuste(db, 'sites', JSON.stringify(lista.filter((s) => s.dash_id !== dash || !lista.some((o) => o.site === s.site && o.dash_id !== dash)).map((s) => (s.dash_id === dash ? { ...s, dash_id: null } : s))));
+}
+
+// ---------- O que conta como IC ----------
+// Do jeito que a página recebe: ['texto', ['adquirir', 'comprar']]. null é o automático: quem sai mesmo para um checkout.
+const FALTA = { texto: 'Escreva a palavra que está no botão.', link: 'Escreva um pedaço do link do botão.', css: 'Escreva a classe ou o ID do botão.' };
+export const regraDoIc = ({ ajustes, ofertas }, dash) => deJson(dash ? ofertas.find((d) => d.id === dash)?.ic : ajustes.ic_geral, null);
+export async function salvarIc(db, { dash, por, valor }) {
+  let regra = null;
+  if (por !== 'auto') {
+    if (!Object.hasOwn(FALTA, por ?? '')) throw new Recusa('Escolha como contar o IC.');
+    const valores = [...new Set(String(valor ?? '').split(',').map((v) => v.replace(/\s+/g, ' ').trim().slice(0, 80)).filter((v) => v.length > 1))].slice(0, 10);
+    if (!valores.length) throw new Recusa(FALTA[por]);
+    if (por === 'css' && valores.some((v) => !/^[.#]?[a-z_-][\w-]*$/i.test(v))) throw new Recusa('Escreva só o nome da classe ou do ID, sem espaço. Exemplo: botao-comprar');
+    regra = JSON.stringify([por, valores]);
+  }
+  if (dash && !(await uma(db, 'SELECT id FROM dashboards WHERE id = ?', String(dash)))) throw new Recusa('Essa dashboard não existe mais.', 404);
+  if (dash) await rodar(db, 'UPDATE dashboards SET ic = ? WHERE id = ?', regra, String(dash)); else await salvarAjuste(db, 'ic_geral', regra ?? 'null');
 }
 
 // ---------- Testar página ----------
@@ -48,6 +75,7 @@ async function baixar(endereco, buscar) {
 export function examinar(html, painel) {
   const scripts = [...html.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
   const nosso = scripts.filter((s) => s.includes(painel + '/t.js'));
+  const codigo = /\/t\.js\?c=([\w-]{6,40})/.exec(nosso[0] ?? '')?.[1] ?? null; // sem código é o modelo antigo
   const links = [...new Set([...html.matchAll(/https?:\/\/[^\s"'<>\\)]+/gi)].map((m) => m[0]).filter((l) => /checkout|\/pay\b|pay\.|\/c\/|comprar/i.test(l) && !/\.(js|css|png|jpe?g|webp|svg|woff2?)(\?|$)/i.test(l)))];
   // Há script de rastreio com o endereço embaralhado dentro da página: o 1º número diz o tamanho da chave, depois vem a chave. Sem ler isso, dois rastreadores juntos passariam batido.
   const escondidos = [...html.matchAll(/atob\(\s*["']([\w+/=]{40,})["']/g)].map(([, t]) => {
@@ -55,19 +83,28 @@ export function examinar(html, painel) {
   }).join(' ');
   const tudo = html + escondidos;
   return {
-    script: nosso.length, checkouts: [...new Set(links.map((l) => { try { return new URL(l).hostname; } catch { return null; } }).filter(Boolean))].slice(0, 8), links: links.length,
+    script: nosso.length, script_codigo: codigo, checkouts: [...new Set(links.map((l) => { try { return new URL(l).hostname; } catch { return null; } }).filter(Boolean))].slice(0, 8), links: links.length,
     pixels: [...new Set([...html.matchAll(/fbq\(\s*['"]init['"]\s*,\s*['"]?(\d{8,20})/g)].map((m) => m[1]))], utmify: /utmify/i.test(tudo), utmify_pixel: /utmify[^"'\s]*\/pixel/i.test(tudo), gtm: /googletagmanager\.com\/gtm/i.test(html),
   };
+}
+// O último exame, com o que se sabe agora: de quem é o script que está na página, e se o endereço está bloqueado.
+export const sobreTeste = (db) => sobrePaginas(db, 'teste_pagina');
+export function verTeste(lidos, dash) {
+  const lido = lerPaginas(lidos);
+  const teste = deJson(lido.ajustes.teste_pagina, null);
+  if (!teste || (dash && teste.dash !== dash)) return null; // o teste de uma dashboard não aparece na outra
+  const dele = lido.sites.filter((s) => s.site === teste.site);
+  return { ...teste, de: donoDoScript(lido, teste.script_codigo), conhecido: dele.length > 0, fora: dele.some((s) => s.fora) };
 }
 export async function testarPagina(env, endereco, painel, agora, dash = null) {
   let u;
   try { u = new URL(/^https?:\/\//i.test(endereco) ? endereco : 'https://' + endereco); } catch { throw new Recusa('Endereço inválido.'); }
   const { texto, final } = await baixar(u.href, env.BUSCAR ?? fetch);
   const codigo = crypto.randomUUID().slice(0, 13);
-  const teste = { codigo, em: agora, dash, pagina: final.origin + final.pathname, site: final.hostname, liberado: (await sitesLiberados(env.DB)).some((s) => s.site === final.hostname), ...examinar(texto, painel), passos: [] };
+  const teste = { codigo, em: agora, dash, pagina: final.origin + final.pathname, site: final.hostname, ...examinar(texto, painel), passos: [] };
   await salvarAjuste(env.DB, 'teste_pagina', JSON.stringify(teste));
   // Os números são de mentira de propósito: não existe anúncio com eles.
   const abrirEm = new URL(teste.pagina);
   for (const [k, v] of Object.entries({ utm_source: 'FB', utm_campaign: 'Teste|100000000001', utm_medium: 'Teste|100000000002', utm_content: 'Teste|100000000003', utm_term: 'teste', clave_teste: codigo })) abrirEm.searchParams.set(k, v);
-  return { ...teste, abrir: abrirEm.href };
+  return { ...verTeste(await juntas(env.DB, sobreTeste(env.DB)), dash), abrir: abrirEm.href };
 }

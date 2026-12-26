@@ -152,7 +152,7 @@ test('dashboards: cada venda e cada gasto em uma só, e a soma fecha com a geral
   const { db, bor, hor } = await duasOfertas();
   assert.deepEqual([bor, hor], ['bordado', 'horta']);
   assert.deepEqual((await dashboards(db))[0].contas, ['1', '2'], 'conta que não existe fica de fora');
-  const venda = (id, extra, produto) => chegar(db, wiven('TRANSACTION_PAID', { ...extra, orderItems: [{ price: 29.9, product: { id: 'x', name: produto } }] }, { id }));
+  const venda = (id, extra, produto) => chegar(db, wiven('TRANSACTION_PAID', { ...extra, client: { name: 'Cliente', email: id + '@loja.com.br' }, orderItems: [{ price: 29.9, product: { id: 'x', name: produto } }] }, { id }));
   await venda('a', { trackProps: { utm_source: 'FB', utm_campaign: 'x|880001' } }, 'Pacote sem nome claro');
   await venda('b', {}, 'Pacote sem nome claro'); // sem UTM: vale o que a primeira venda ensinou
   await venda('c', {}, 'Acervo de Bordado');
@@ -190,7 +190,7 @@ test('venda sem dashboard: a tela da oferta diz quais ficaram só na Geral, até
   const dash = (await a.mandar('dashboards', { nome: 'Bordado', contas: ['1'], palavras: ['bor'] })).id;
   const outra = (await a.mandar('dashboards', { nome: 'Horta', contas: ['1'], palavras: ['horta'] })).id;
   const w = await a.webhook('wiven');
-  const vender = (id, produto, evento = 'TRANSACTION_PAID', status = 'COMPLETED') => a.pedir('POST', w.caminho, { corpo: wiven(evento, { orderItems: [{ price: 29.9, product: { id: 'x', name: produto } }] }, { id, status }) });
+  const vender = (id, produto, evento = 'TRANSACTION_PAID', status = 'COMPLETED') => a.pedir('POST', w.caminho, { corpo: wiven(evento, { client: { name: 'Cliente', email: id + '@loja.com.br' }, orderItems: [{ price: 29.9, product: { id: 'x', name: produto } }] }, { id, status }) });
   const soltas = async (q = 'dash=' + dash) => (await a.pegar('painel?' + q)).soltas;
   await vender('a', 'Acervo Bordado');
   await vender('b', 'Kit Horta');
@@ -295,6 +295,96 @@ test('despesas: uma vez, todo mês e em mês curto', async () => {
   const s = await serie(db, '2026-10-01', HOJE);
   assert.deepEqual([s.por, soma(s.pontos, 'despesas')], ['mes', 5000 * 3 + 700]);
   assert.equal(soma(await porDashboard(db, HOJE, HOJE), 'despesas'), 5700);
+});
+
+// O que o nosso código conta na página: v cliques no anúncio que abriram ela, e i pessoas que foram ao checkout.
+let quantos = 0;
+const naPagina = async (db, dia, [campanha, conjunto, anuncio], v, i) => {
+  for (let n = 0; n < v + i; n++) {
+    const id = 'e' + ++quantos;
+    await rodar(db, 'INSERT INTO eventos (id, visitante, tipo, em, dia, campanha_id, conjunto_id, anuncio_id, clique) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, 'pessoa-' + id, n < v ? 'visita' : 'ic', Date.parse(dia + 'T15:00:00Z'), dia, campanha, conjunto, anuncio, n < v ? 'k' + id : null);
+  }
+};
+
+test('visita e IC: valem os da página, na hora; onde ela não tem o nosso código, os da Meta', async () => {
+  const db = await novo();
+  await conta(db, '1'); await conta(db, '2');
+  const ONTEM = '2026-12-23';
+  // nome, conta, [cliques, visitas, IC] na Meta e [visitas, IC] na página, em cada anúncio; e quantas visitas e IC têm que aparecer.
+  const casos = [
+    ['a Meta ainda não soltou nada', '1', [[[0, 0, 0], [3, 2]]], [3, 2]],
+    ['a Meta perdeu gente', '1', [[[10, 4, 0], [9, 3]], [[5, 3, 1], [0, 0]]], [9, 3]],
+    ['página sem o nosso código', '1', [[[20, 18, 4], [0, 0]]], [18, 4]],
+    ['página sem o nosso código, com pouca gente', '1', [[[3, 2, 1], [0, 0]]], [2, 1]],
+    ['código colocado no meio do dia', '2', [[[20, 9, 5], [3, 1]]], [9, 5]],
+    ['no limite, vale o nosso', '2', [[[20, 8, 1], [3, 1]]], [3, 1]],
+    ['a regra do IC não pega nenhum botão, e outra ferramenta manda', '2', [[[10, 9, 3], [9, 0]]], [9, 3]],
+    ['a Meta deu a esta campanha um ou dois ICs de outra', '2', [[[10, 9, 2], [9, 0]]], [9, 0]],
+    ['pausada: a pessoa voltou e foi ao checkout', '2', [[null, [0, 1]]], [0, 1]],
+  ];
+  for (const [i, [nome, c, anuncios]] of casos.entries()) {
+    const id = String(700 + i);
+    await objeto(db, id, 'campanha', c, nome);
+    for (const [j, [meta, nossa]] of anuncios.entries()) {
+      const [cj, ad] = [`${id}5${j}`, `${id}9${j}`];
+      if (meta) await gastar(db, HOJE, ad, id, c, 100, { conjunto_id: cj, cliques: meta[0], visitas: meta[1], ic: meta[2] });
+      await naPagina(db, HOJE, [id, cj, ad], ...nossa);
+    }
+  }
+  await naPagina(db, HOJE, ['999', '9995', '9999'], 5, 5); // anúncio de uma conta que não está aqui
+  await naPagina(db, HOJE, [null, null, null], 4, 2); // quem não veio de anúncio
+  await gastar(db, ONTEM, '70090', '700', '1', 100, { cliques: 7, visitas: 6, ic: 2 }); // esta campanha ainda ia para outra página
+  await naPagina(db, '2026-12-22', ['701', '70150', '70190'], 1, 0);
+  await gastar(db, '2026-12-20', '70090', '700', '1', 100, { cliques: 9, visitas: 8, ic: 1 }); // dia em que não havia código em página nenhuma
+  const esperado = (quais) => quais.reduce(([v, i], [, , , [a, b]]) => [v + a, i + b], [0, 0]);
+  const daMeta = (quais) => quais.flatMap(([, , l]) => l.map(([m]) => m ?? [0, 0, 0])).reduce(([v, i], [, a, b]) => [v + a, i + b], [0, 0]);
+  const doDia = (r) => [soma(r, 'visitas'), soma(r, 'ic')];
+
+  const linhasDe = async (nivel, f) => tabela(db, nivel, HOJE, HOJE, f);
+  const campanhas = await linhasDe('campanha');
+  for (const [nome, , , certo] of casos) { const l = campanhas.find((x) => x.nome === nome); assert.deepEqual([l.visitas, l.ic], certo, nome); }
+  assert.equal(campanhas.length, casos.length, 'anúncio de conta que não está aqui não vira linha sem nome');
+  const total = await resumo(db, HOJE, HOJE);
+  assert.deepEqual([total.visitas, total.ic, total.visitas_meta, total.ic_meta], [...esperado(casos), ...daMeta(casos)]);
+  for (const nivel of ['conta', 'campanha', 'conjunto', 'anuncio']) assert.deepEqual(doDia(await linhasDe(nivel)), esperado(casos), nivel);
+  for (const c of ['1', '2']) { const r = await resumo(db, HOJE, HOJE, { conta: c }); assert.deepEqual([r.visitas, r.ic], esperado(casos.filter((x) => x[1] === c)), 'conta ' + c); }
+  assert.deepEqual([(await resumo(db, HOJE, HOJE, { fonte: 'FB' })).visitas, (await resumo(db, HOJE, HOJE, { fonte: 'google' })).visitas], [total.visitas, 0]);
+
+  // Olhando um anúncio só, a escolha continua sendo a da campanha inteira.
+  const [perdeu, meio] = ['701', '704'];
+  assert.deepEqual((await linhasDe('anuncio', { campanha: perdeu })).map((l) => [l.id, l.visitas, l.ic, l.visitas_meta]), [['70191', 0, 0, 3], ['70190', 9, 3, 4]]);
+  assert.deepEqual([soma((await serie(db, HOJE, HOJE, { anuncio: '70191' }, undefined)).pontos, 'visitas'), (await resumo(db, HOJE, HOJE, { anuncio: '70191' })).visitas, (await resumo(db, HOJE, HOJE, { conjunto: meio + '50' })).visitas], [0, 0, 9]);
+
+  // Dia a dia: no de antes do código, os da Meta; no outro, os da página.
+  const dias = await relatorio(db, 'dia', '2026-12-20', HOJE);
+  assert.deepEqual(dias.map((l) => [l.id, l.gasto, l.visitas, l.ic]), [['2026-12-20', 100, 8, 1], ['2026-12-22', 0, 1, 0], [ONTEM, 100, 6, 2], [HOJE, 900, ...esperado(casos)]]);
+  assert.deepEqual((await relatorio(db, 'dia', '2026-12-20', HOJE, { anuncio: '70090' })).map((l) => [l.id, l.gasto, l.visitas, l.ic]), [['2026-12-20', 100, 8, 1], [ONTEM, 100, 6, 2], [HOJE, 100, 3, 2]]);
+  assert.deepEqual(doDia((await serie(db, ONTEM, HOJE)).pontos), [6 + total.visitas, 2 + total.ic]);
+  assert.deepEqual([(await resumo(db, ONTEM, ONTEM)).da_pagina, total.da_pagina > 0], [0, true]);
+
+  // Os números da Meta chegando depois não somam nem trocam os nossos.
+  await rodar(db, "UPDATE anuncio_dia SET visitas = 3, ic = 2, cliques = 3 WHERE campanha_id = '700' AND dia = ?", HOJE);
+  const l = (await linhasDe('campanha')).find((x) => x.id === '700');
+  assert.deepEqual([l.visitas, l.ic, l.visitas_meta, l.ic_meta, l.custo_ic], [3, 2, 3, 2, 50]);
+
+  // Uma dashboard, e a soma delas, com a Geral.
+  await salvarDashboard(db, { nome: 'Perdeu', contas: ['1'], palavras: ['perdeu'] }, AGORA);
+  await salvarDashboard(db, { nome: 'Resto', contas: ['1', '2'], palavras: ['código', 'limite', 'regra'] }, AGORA);
+  const ofertas = await porDashboard(db, HOJE, HOJE);
+  assert.deepEqual(doDia(ofertas), [total.visitas, total.ic]);
+  assert.deepEqual([(await resumo(db, HOJE, HOJE, { dash: 'perdeu' })).visitas, ofertas.find((o) => o.id === 'perdeu').ic], [9, 3]);
+});
+
+test('a conexão nunca passa de 100%: a página conta na hora, e a Meta solta o clique depois', async () => {
+  const db = await novo();
+  await conta(db, '1');
+  await objeto(db, '700', 'campanha', '1', 'nova');
+  await gastar(db, HOJE, '70090', '700', '1', 100, { conjunto_id: '70050', cliques: 2, visitas: 0, ic: 0 });
+  await naPagina(db, HOJE, ['700', '70050', '70090'], 5, 1);
+  const r = await resumo(db, HOJE, HOJE);
+  assert.deepEqual([r.cliques, r.visitas, r.conexao, r.visita_ic], [2, 5, 1, 0.2], 'os cliques continuam os da Meta');
+  await rodar(db, 'UPDATE anuncio_dia SET cliques = 10');
+  assert.equal((await resumo(db, HOJE, HOJE)).conexao, 0.5);
 });
 
 test('histórico: mês fechado, dia importado e venda de verdade não se somam duas vezes', async () => {

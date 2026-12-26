@@ -2,15 +2,17 @@ import { $, api, campo, chavinha, confirmar, copiar, diaClaro, diaCurto, el, emC
 import { comparacao, evolucao } from '../graficos.js';
 import { app, avisar, consulta, dashAtual, escolhidos, est, foraDoAlcance, rota, semDetalhe, semNoticia } from '../nucleo.js';
 import { organizar } from '../organizar.js';
+import { soSemAnuncio } from './vendas.js';
 
 // nome, formato, explicação, depende de venda
 export const COLUNAS = {
   orcamento: ['Orçamento', reais, 'Orçamento por dia, em real. Toque para mudar.'], vendas: ['Vendas', num, null, 1], cpa: ['CPA', reais, 'Gasto dividido pelas vendas', 1], custo: ['Gastos', reais], receita: ['Faturamento', reais, 'Líquido que cai para você', 1],
-  lucro: ['Lucro', reais, null, 1], roas: ['ROAS', vezes, 'Faturamento dividido pelo gasto', 1], margem: ['Margem', pct, 'Lucro dividido pelo faturamento', 1], roi: ['ROI', pct, 'Lucro dividido pelo gasto', 1], ic: ['IC', num, 'Idas ao checkout, pela Meta'], custo_ic: ['Custo por IC', reais],
-  ic_pagina: ['IC da página', num, 'Pessoas que foram ao checkout, medido pelo nosso script'], ic_venda: ['IC para venda', pct, null, 1], visitas: ['Visitas', num], visita_venda: ['Visita para venda', pct, null, 1], cliques: ['Cliques', num], cpc: ['CPC', reais], ctr: ['CTR', (v) => pct(v, 2)],
-  cpm: ['CPM', reais], impressoes: ['Impressões', num], gancho: ['Gancho', pct, 'Viu 3 segundos do vídeo, sobre as impressões'], segura: ['Viu 75%', pct, 'Viu 75% do vídeo, sobre as impressões'], pendentes: ['Pendentes', num, 'Pedidos gerados e não pagos', 1], ticket: ['ARPU', reais, 'Faturamento por venda', 1], lance: ['Lance', null, 'Lance do conjunto, em real. Toque para mudar.'],
+  lucro: ['Lucro', reais, null, 1], roas: ['ROAS', vezes, 'Faturamento dividido pelo gasto', 1], margem: ['Margem', pct, 'Lucro dividido pelo faturamento', 1], roi: ['ROI', pct, 'Lucro dividido pelo gasto', 1], ic: ['IC', num, 'Pessoas que foram ao checkout. Conta na hora, pelo código na sua página; sem ele, vale o da Meta'], custo_ic: ['Custo por IC', reais],
+  ic_meta: ['IC pela Meta', num, 'Os ICs que a Meta já ligou ao anúncio. Ela demora e não reconhece todo mundo'], ic_venda: ['IC para venda', pct, null, 1], visitas: ['Visitas', num, 'Cliques que abriram a página. Conta na hora, pelo código na sua página; sem ele, vale o da Meta'], visitas_meta: ['Visitas pela Meta', num, 'As visitas que a Meta já ligou ao anúncio. Ela demora e não reconhece todo mundo'], visita_venda: ['Visita para venda', pct, null, 1], cliques: ['Cliques', num], cpc: ['CPC', reais], ctr: ['CTR', (v) => pct(v, 2)],
+  cpm: ['CPM', reais], impressoes: ['Impressões', num], gancho: ['Gancho', pct, 'Viu 3 segundos do vídeo, sobre as impressões'], segura: ['Viu 75%', pct, 'Viu 75% do vídeo, sobre as impressões'], corpo: ['Conv. body', (v) => pct(v, 2), 'Vendas divididas por quem viu 75% do vídeo: mostra se o body vende', 1], pendentes: ['Pendentes', num, 'Pedidos gerados e não pagos', 1], ticket: ['ARPU', reais, 'Faturamento por venda', 1], lance: ['Lance', null, 'Lance do conjunto, em real. Toque para mudar.'],
 };
-const PADRAO = ['orcamento', 'vendas', 'cpa', 'custo', 'receita', 'lucro', 'roas', 'ic', 'custo_ic', 'gancho', 'ctr', 'cpc'];
+const deAntes = (k) => (k === 'ic_pagina' ? 'ic_meta' : k); // o IC já é o da página: quem tinha escolhido os dois para comparar continua vendo os dois
+const PADRAO = ['orcamento', 'vendas', 'cpa', 'custo', 'receita', 'lucro', 'roas', 'ic', 'custo_ic', 'gancho', 'corpo', 'ctr', 'cpc'];
 const ICONE = { conta: 'caixa', campanha: 'pasta', conjunto: 'grades', anuncio: 'telinha' };
 const noCelular = () => matchMedia('(max-width: 760px)').matches;
 const NIVEIS = [['conta', 'Contas'], ['campanha', 'Campanhas'], ['conjunto', 'Conjuntos'], ['anuncio', 'Anúncios']];
@@ -19,7 +21,11 @@ const PARADO = { CAMPAIGN_PAUSED: 'campanha pausada', ADSET_PAUSED: 'conjunto pa
 
 const ORDEM = NIVEIS.map(([n]) => n);
 const semMarcas = () => Object.fromEntries(ORDEM.map((n) => [n, new Map()])); // o que está marcado em cada nível: id e nome
-const v = { nivel: 'campanha', marcas: semMarcas(), ordem: lembrar.ler('clave_ordem') ?? 'custo', desce: true, busca: '', estado: 'todas', limite: 60, dash: null, so: false }; // so: a lista mostra só o que está marcado
+const v = { nivel: 'campanha', marcas: semMarcas(), ordem: deAntes(lembrar.ler('clave_ordem') ?? 'custo'), desce: true, busca: '', estado: 'todas', limite: 60, dash: null, so: false, ids: [], fila: null }; // so: a lista mostra só o que está marcado
+// Número que chega sozinho não muda as linhas de lugar enquanto você mexe: a chavinha age na hora, e o clique cairia na campanha errada. Parou um minuto, a lista volta para a ordem.
+let mexeu = 0;
+for (const ev of ['pointermove', 'pointerdown', 'wheel', 'touchmove', 'keydown']) addEventListener(ev, () => { mexeu = Date.now(); }, { passive: true, capture: true });
+const lugar = (l) => v.fila?.get(l.id) ?? Infinity; // fila: o lugar de cada linha, quando ela está presa
 const nomeDe = (l) => l.nome ?? l.id;
 const marcar = (l) => v.marcas[v.nivel].set(l.id, v.nivel === 'conjunto' && l.campanha ? `${l.campanha} › ${nomeDe(l)}` : nomeDe(l));
 const aMarca = (l) => v.marcas[v.nivel].has(l.id);
@@ -27,10 +33,15 @@ const aMarca = (l) => v.marcas[v.nivel].has(l.id);
 const dono = (nivel = v.nivel) => ORDEM.slice(1, ORDEM.indexOf(nivel)).reverse().find((n) => v.marcas[n].size);
 // As fixadas ficam no alto da lista, em qualquer ordem. Guardadas neste aparelho.
 const fixas = new Set((() => { try { return JSON.parse(lembrar.ler('clave_fixas')) ?? []; } catch { return []; } })());
-const fixar = (lista, sim) => { for (const l of lista) { fixas.delete(l.id); if (sim) fixas.add(l.id); } lembrar.guardar('clave_fixas', JSON.stringify([...fixas].slice(-200))); };
-let colunas = (() => { try { const c = JSON.parse(lembrar.ler('clave_colunas')).filter((k) => COLUNAS[k]); return c.length ? c : PADRAO; } catch { return PADRAO; } })();
+const fixar = (lista, sim) => { v.fila = null; for (const l of lista) { fixas.delete(l.id); if (sim) fixas.add(l.id); } lembrar.guardar('clave_fixas', JSON.stringify([...fixas].slice(-200))); };
+let colunas = (() => { try { const c = JSON.parse(lembrar.ler('clave_colunas')).map(deAntes).filter((k) => COLUNAS[k]); return c.length ? c : PADRAO; } catch { return PADRAO; } })();
+// A conversão de body entra uma vez na lista de quem já tinha escolhido as colunas. Quem tirar depois não a recebe de volta.
+if (!lembrar.ler('clave_corpo')) {
+  lembrar.guardar('clave_corpo', '1');
+  if (!colunas.includes('corpo')) { const i = colunas.findIndex((k) => k === 'gancho'); colunas = i < 0 ? [...colunas, 'corpo'] : colunas.toSpliced(i + 1, 0, 'corpo'); lembrar.guardar('clave_colunas', JSON.stringify(colunas)); }
+}
 
-export async function telaCampanhas() {
+export async function telaCampanhas({ automatico = false } = {}) {
   if (v.dash !== est.dash) Object.assign(v, { dash: est.dash, marcas: semMarcas(), limite: 60, busca: '', so: false });
   const de = dono();
   const recorte = { nivel: v.nivel, parados: v.estado === 'pausadas' ? 'pausados' : de ? 'todos' : 'ativos', ...(de ? { [de]: [...v.marcas[de].keys()].join() } : {}) };
@@ -42,7 +53,9 @@ export async function telaCampanhas() {
   const nota = semNoticia(t.vendas) || !semDono ? null : cega ? 'As vendas deste período não dizem de qual campanha vieram. Por isso cada linha mostra só o gasto.'
     : `${plural(semDono, 'venda não diz', 'vendas não dizem')} de qual campanha ${semDono === 1 ? 'veio' : 'vieram'}: o lucro de cada linha está sem ${semDono === 1 ? 'ela' : 'elas'}.`;
   return () => {
-    avisar(t.vendas, [nota, soPorCampanha()].filter(Boolean));
+    v.fila = automatico && Date.now() - mexeu < 60e3 ? new Map(v.ids.map((id, i) => [id, i])) : null;
+    const comLink = nota && el('span', {}, nota + ' ', el('a', { href: rota('vendas', est.dash), onclick: soSemAnuncio }, 'Ver e dizer de onde vieram'));
+    avisar(t.vendas, [comLink, soPorCampanha()].filter(Boolean));
     const caixa = Object.assign(el('div', { class: 'lista' }), { abas: el('div', { class: 'abas', role: 'group', 'aria-label': 'Nível' }), acoes: el('div', { class: 'acoes-marcadas' }) });
     const desenhar = () => desenharTabela(caixa, t.linhas, !de && !semNoticia(t.vendas) ? r : null);
     const engrenagem = el('button', { class: 'icone', type: 'button', title: 'Escolher colunas', 'aria-label': 'Escolher colunas', onclick: () => escolherColunas(desenhar) }, icone('ajustes'));
@@ -51,8 +64,8 @@ export async function telaCampanhas() {
       el('div', { class: 'cabeca' }, noCelular() ? null : el('div', { class: 'ferramentas' }, engrenagem, botaoDoAlto()),
         v.nivel === 'conta' ? null : pilulas('Situação', [['todas', 'Todas'], ['ativas', 'Ativas'], ['pausadas', 'Pausadas']], v.estado, (e) => { v.marcas[v.nivel].clear(); Object.assign(v, { estado: e, limite: 60 }); app.abrir(); }),
         caixa.acoes, r.vendas && !semDono && !semNoticia(t.vendas) ? el('span', { class: 'ficha ganho so-computador com-dono', title: 'Toda venda aprovada deste período diz de qual campanha veio' }, icone('certo'), '100% das vendas com campanha') : null,
-        el('input', { type: 'search', placeholder: 'Buscar pelo nome', 'aria-label': 'Buscar pelo nome', value: v.busca, oninput: (ev) => { v.busca = ev.target.value; desenhar(); } }),
-        el('label', { class: 'ordenar so-celular' }, 'Ordenar por', (() => { const s = el('select', { onchange: () => { v.ordem = s.value; desenhar(); } }, colunas.map((k) => el('option', { value: k }, COLUNAS[k][0]))); s.value = colunas.includes(v.ordem) ? v.ordem : colunas[0]; return s; })())),
+        el('input', { type: 'search', placeholder: 'Buscar pelo nome', 'aria-label': 'Buscar pelo nome', value: v.busca, oninput: (ev) => { v.busca = ev.target.value; v.fila = null; desenhar(); } }),
+        el('label', { class: 'ordenar so-celular' }, 'Ordenar por', (() => { const s = el('select', { onchange: () => { v.ordem = s.value; v.fila = null; desenhar(); } }, colunas.map((k) => el('option', { value: k }, COLUNAS[k][0]))); s.value = colunas.includes(v.ordem) ? v.ordem : colunas[0]; return s; })())),
       de ? trilha(de) : null, caixa));
     desenhar();
   };
@@ -105,12 +118,12 @@ function soPorCampanha() {
 }
 
 const somar = (lista) => {
-  const s = Object.fromEntries(['custo', 'receita', 'vendas', 'ic', 'visitas', 'cliques', 'impressoes', 'pendentes', 'ic_pagina'].map((k) => [k, lista.some((l) => !nada(l[k])) ? lista.reduce((t, l) => t + Number(l[k] ?? 0), 0) : null]));
+  const s = Object.fromEntries(['custo', 'receita', 'vendas', 'ic', 'visitas', 'cliques', 'impressoes', 'pendentes', 'ic_meta', 'visitas_meta', 'video_3s', 'video_75'].map((k) => [k, lista.some((l) => !nada(l[k])) ? lista.reduce((t, l) => t + Number(l[k] ?? 0), 0) : null]));
   const div = (a, b) => (nada(a) || !b ? null : a / b);
   const lucro = nada(s.receita) ? null : s.receita - s.custo;
   // Falta o de alguma (fica nos conjuntos)? Uma soma pela metade enganaria.
   const rodando = lista.filter((l) => l.ligado && !/PAUSED/.test(l.situacao)); // orçamento somado é o que vai rodar: pausada não entra
-  return { ...s, ...(lista.some((l) => l.orcamento) && rodando.every((l) => l.orcamento) ? { orcamento: rodando.reduce((t, l) => t + l.orcamento, 0) } : {}), lucro, roas: div(s.receita, s.custo), cpa: nada(s.vendas) ? null : div(s.custo, s.vendas), margem: div(lucro, s.receita), roi: div(lucro, s.custo), custo_ic: div(s.custo, s.ic), cpc: div(s.custo, s.cliques), ctr: div(s.cliques, s.impressoes), cpm: div(s.custo * 1000, s.impressoes), ticket: div(s.receita, s.vendas), visita_venda: div(s.vendas, s.visitas), ic_venda: div(s.vendas, s.ic) };
+  return { ...s, ...(lista.some((l) => l.orcamento) && rodando.every((l) => l.orcamento) ? { orcamento: rodando.reduce((t, l) => t + l.orcamento, 0) } : {}), lucro, roas: div(s.receita, s.custo), cpa: nada(s.vendas) ? null : div(s.custo, s.vendas), margem: div(lucro, s.receita), roi: div(lucro, s.custo), custo_ic: div(s.custo, s.ic), cpc: div(s.custo, s.cliques), ctr: div(s.cliques, s.impressoes), cpm: div(s.custo * 1000, s.impressoes), ticket: div(s.receita, s.vendas), visita_venda: div(s.vendas, s.visitas), ic_venda: div(s.vendas, s.ic), gancho: div(s.video_3s, s.impressoes), segura: div(s.video_75, s.impressoes), corpo: div(s.vendas, s.video_75) };
 };
 const tomDe = (k, valor) => (nada(valor) ? '' : ['lucro', 'margem', 'roi'].includes(k) ? sinal(valor) : k === 'roas' ? sinal(valor - 1) : '');
 
@@ -118,12 +131,14 @@ const numerosDe = (t) => [tijolo('Gastos', reais(t.custo ?? 0)), tijolo('Faturam
 
 // O que passa na busca e na situação, já na ordem.
 const naTela = (linhas) => linhas.filter((l) => (!v.so || aMarca(l)) && nomeDe(l).toLowerCase().includes(v.busca.trim().toLowerCase()) && (v.nivel === 'conta' || v.estado === 'todas' || (v.estado === 'ativas' ? l.situacao === 'ACTIVE' : !l.ligado)))
-  .sort((a, b) => { const [x, z] = [a[v.ordem], b[v.ordem]]; return fixas.has(b.id) - fixas.has(a.id) || (nada(x) || nada(z) ? nada(x) - nada(z) : (x - z) * (v.desce ? -1 : 1)); });
+  .sort((a, b) => { const [x, z] = [a[v.ordem], b[v.ordem]]; return fixas.has(b.id) - fixas.has(a.id) || lugar(a) - lugar(b) || (nada(x) || nada(z) ? nada(x) - nada(z) : (x - z) * (v.desce ? -1 : 1)); });
 const rotulo = (x) => (x.getAttribute('aria-label') ?? x.textContent).replace(/^(Pausar|Ligar) | [↓↑]$/g, '');
 function desenharTabela(caixa, linhas, geral, deCima = false) {
   const termo = v.busca.trim();
   if (!v.marcas[v.nivel].size) v.so = false;
+  if (deCima) v.fila = null;
   const lista = naTela(linhas);
+  v.ids = lista.map((l) => l.id);
   const marcadas = lista.filter(aMarca);
   const base = marcadas.length ? marcadas : lista;
   const t = somar(base);
@@ -135,7 +150,6 @@ function desenharTabela(caixa, linhas, geral, deCima = false) {
   caixa.acoes.replaceChildren();
   if (!lista.length) return caixa.replaceChildren(el('p', { class: 'vazio' }, termo ? 'Nada com esse nome.' : v.estado === 'pausadas' ? 'Nada pausado por aqui.' : dono() ? (v.estado === 'ativas' ? 'Nada rodando aqui dentro.' : 'Nada aqui dentro.') : 'Sem gasto nem venda neste período, e nada ligado.'));
 
-  const teto = Math.max(1, ...lista.map((l) => l.custo));
   const visiveis = colunas.filter((k) => !(k === 'orcamento' && ['anuncio', 'conta'].includes(v.nivel)) && !(k === 'lance' && v.nivel !== 'conjunto'));
   const proximo = { conta: 'campanha', campanha: 'conjunto', conjunto: 'anuncio' }[v.nivel];
   const entrar = (l) => {
@@ -148,9 +162,8 @@ function desenharTabela(caixa, linhas, geral, deCima = false) {
     const valor = l[k];
     const dentro = k === 'orcamento' || k === 'lance' ? botaoDeValor(l, k, redesenhar)
       : k === 'lucro' || k === 'roas' ? el('span', { class: `ficha ${tomDe(k, valor)}` }, formato(valor))
-        : k === 'custo' ? el('span', { class: 'com-barra' }, formato(valor), el('i', { style: { width: `${valor / teto * 100}%` } }))
-          : k === 'vendas' ? el('b', { class: valor ? 'tem' : 'zero', title: l.provaveis ? `${l.provaveis} por dedução do clique` : null }, formato(valor) + (l.provaveis ? '*' : '')) : formato(valor);
-    return el('td', { class: `k-${k} ${['margem', 'roi'].includes(k) ? tomDe(k, valor) : ''}`, 'data-nome': nome }, dentro);
+        : k === 'vendas' ? el('b', { class: valor ? 'tem' : 'zero', title: l.provaveis ? `${l.provaveis} por dedução do clique` : null }, formato(valor) + (l.provaveis ? '*' : '')) : formato(valor);
+    return el('td', { class: `k-${k} ${['margem', 'roi'].includes(k) ? tomDe(k, valor) : valor ? '' : 'nada'}`, 'data-nome': nome }, dentro);
   };
   const trocar = (l, sim) => { if (sim) marcar(l); else v.marcas[v.nivel].delete(l.id); v.mexeu = Date.now(); redesenhar(); };
   // Clicar no vazio da linha marca, como na caixinha. Quem está selecionando um texto não quer isso.
@@ -178,7 +191,7 @@ function desenharTabela(caixa, linhas, geral, deCima = false) {
   const barra = marcadas.length ? acoesDas(marcadas, redesenhar) : null;
   if (barra && !noCelular()) caixa.acoes.append(barra);
   caixa.replaceChildren(...[placar, noCelular() ? barra : null,
-    el('div', { class: 'rolagem' }, el('table', { class: 'campanhas em-cartao' }, el('thead', {}, cabeca), el('tbody', {}, lista.slice(0, v.limite).map(linha),
+    el('div', { class: 'rolagem' }, el('table', { class: 'campanhas grelha em-cartao' }, el('thead', {}, cabeca), el('tbody', {}, lista.slice(0, v.limite).map(linha),
       solta.vendas > 0 || solta.pendentes > 0 ? el('tr', { class: 'solta' }, el('td', {}, el('a', { href: rota('vendas') }, 'Vendas sem campanha identificada')), visiveis.map((k) => el('td', { 'data-nome': COLUNAS[k][0] }, { vendas: num(solta.vendas), receita: reais(solta.receita), pendentes: num(solta.pendentes) }[k] ?? ''))) : null),
     el('tfoot', {}, el('tr', {}, el('td', {}, `Total de ${plural(base.length, um, varios)}`), visiveis.map((k) => el('td', { class: tomDe(k, total[k]) }, k in total ? COLUNAS[k][1](total[k]) : ''))))),
     lista.length > v.limite ? el('button', { class: 'botao mostrar-mais', type: 'button', onclick: () => { v.limite += 100; redesenhar(); } }, `Mostrar mais (${lista.length - v.limite})`) : null)].filter(Boolean));

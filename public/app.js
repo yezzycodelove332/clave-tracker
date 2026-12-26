@@ -1,4 +1,4 @@
-import { $, api, datas, el, fazer, FONTES, haQuanto, hoje, icone, lembrar, menu, PLATAFORMA, plural, recado, sessao } from './base.js';
+import { $, api, datas, el, fazer, FONTES, haQuanto, hoje, icone, lembrar, marcar, menu, PLATAFORMA, plural, recado, sessao } from './base.js';
 import { calendario, datasEscritas } from './calendario.js';
 import { app, dashAtual, escolhidos, est, FILTROS, nomeDaDash, rota, salvar } from './nucleo.js';
 import { somEscolhido, vendaNova } from './som.js';
@@ -6,7 +6,7 @@ import { telaCampanhas } from './telas/campanhas.js';
 import { editarDashboard, telaDashboards } from './telas/dashboards.js';
 import { telaDespesas, telaTaxas } from './telas/dinheiro.js';
 import { sairDaEdicao } from './telas/editar.js';
-import { telaIntegracoes } from './telas/integracoes.js';
+import { pedirChave, telaIntegracoes } from './telas/integracoes.js';
 import { telaNotificacoes } from './telas/notificacoes.js';
 import { telaRegras } from './telas/regras.js';
 import { telaRelatorios, telaUtms } from './telas/relatorios.js';
@@ -86,10 +86,31 @@ $('troca').addEventListener('click', () => menu($('troca'), [
 ]));
 
 // ---------- Filtros ----------
+// Conta de anúncio: dá para marcar quantas quiser. O valor do botão são os IDs separados por vírgula.
+let contasDoFiltro = [];
+const contasMarcadas = () => { const ids = $('f-conta').value.split(','); return contasDoFiltro.filter((c) => ids.includes(c.id)); };
+function escreverContas() {
+  const nomes = contasMarcadas().map((c) => c.nome);
+  $('f-conta').firstElementChild.textContent = nomes.length > 1 ? `${nomes.length} contas` : nomes[0] ?? 'Qualquer';
+  $('f-conta').title = nomes.length > 1 ? nomes.join(', ') : '';
+}
+$('f-conta').addEventListener('click', () => {
+  const b = $('f-conta');
+  if (b.getAttribute('aria-expanded') === 'true') { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return; } // clicar de novo fecha
+  let espera;
+  const usar = (ids) => { b.value = ids.join(); escreverContas(); clearTimeout(espera); espera = setTimeout(mudar, 350); }; // marcou várias seguidas: busca uma vez só
+  const caixas = contasDoFiltro.map((c) => marcar(c.nome, contasMarcadas().includes(c), () => { ver(); usar(contasDoFiltro.filter((_, i) => caixas[i].firstElementChild.checked).map((x) => x.id)); }));
+  const todas = marcar('Qualquer', false, () => { for (const x of caixas) x.firstElementChild.checked = false; ver(); usar([]); });
+  const ver = () => { todas.firstElementChild.checked = !caixas.some((x) => x.firstElementChild.checked); };
+  ver();
+  menu(b, [el('div', { class: 'contas-filtro', role: 'group', 'aria-label': 'Contas de anúncio' }, todas, caixas)], { fica: true });
+});
 async function carregarFiltros() {
   const o = await api('opcoes' + (est.dash === 'geral' ? '' : '?dash=' + encodeURIComponent(est.dash)));
+  contasDoFiltro = o.contas;
+  $('f-conta').value = contasMarcadas().map((c) => c.id).join();
+  escreverContas();
   const listas = {
-    conta: o.contas.map((c) => [c.id, c.nome]),
     fonte: [...o.fontes.map((f) => [f, FONTES[f] ?? f]), ...(o.sem_fonte ? [['sem', 'Sem origem']] : [])],
     plataforma: o.plataformas.map((p) => [p, PLATAFORMA.de(p)]),
     produto: o.produtos.map((p) => [p, p]),
@@ -101,6 +122,12 @@ async function carregarFiltros() {
     campo.value = lista.some(([v]) => v === antes) ? antes : '';
   }
 }
+const minhasContas = () => { const dela = dashAtual(); return est.inicio.contas.filter((c) => c.ativa && (!dela || dela.contas.includes(c.id))); };
+function escreverQuando() {
+  const lidas = minhasContas().map((c) => c.gasto_em).filter(Boolean);
+  $('quando').textContent = est.nova ? 'Versão nova: clique em Atualizar' : est.economia ? 'Atualização automática pausada até as 21h' : lendo ? 'Atualizando…' : lidas.length ? haQuanto(Math.min(...lidas)) : '';
+  $('quando').title = est.economia ? 'O banco grátis da Cloudflare está perto do limite de hoje. As vendas continuam entrando. Para ver números novos, clique em Atualizar.' : '';
+}
 function desenharBarra() {
   const { filtros } = tela();
   est.filtros = filtros ?? [];
@@ -109,14 +136,11 @@ function desenharBarra() {
   const usados = escolhidos().length; // filtro ligado nunca fica escondido sem aviso
   $('mais-filtros').textContent = usados ? `Filtros (${usados})` : 'Filtros';
   $('f-periodo').value = est.periodo;
+  escreverContas();
   $('datas').hidden = est.periodo !== 'livre';
   $('f-datas').firstElementChild.textContent = datasEscritas(est.de, est.ate);
-  const dela = dashAtual();
-  const contas = est.inicio.contas.filter((c) => c.ativa && (!dela || dela.contas.includes(c.id)));
-  $('chave-imposto').hidden = !contas.some((c) => c.imposto_pct > 0);
-  const lidas = contas.map((c) => c.gasto_em).filter(Boolean);
-  $('quando').textContent = est.nova ? 'Versão nova: clique em Atualizar' : est.economia ? 'Atualização automática pausada até as 21h' : lidas.length ? haQuanto(Math.min(...lidas)) : '';
-  $('quando').title = est.economia ? 'O banco grátis da Cloudflare está perto do limite de hoje. As vendas continuam entrando. Para ver números novos, clique em Atualizar.' : '';
+  $('chave-imposto').hidden = !minhasContas().some((c) => c.imposto_pct > 0);
+  escreverQuando();
 }
 
 // No celular, o olho e o sino moram na barra de cima, ao lado do nome da dashboard.
@@ -138,14 +162,15 @@ function animar() {
 }
 document.addEventListener('intro-saiu', animar);
 let pedidoAtual = 0;
-async function abrir({ sozinho = false } = {}) {
-  const meu = ++pedidoAtual;
+// automatico: ninguém pediu, os números novos é que chegaram.
+async function abrir({ sozinho = false, automatico = false } = {}) {
+  const [meu, pedido] = [++pedidoAtual, Date.now()];
   const t = tela();
   desenharMenu();
   desenharBarra();
   if (!sozinho) $('tela').setAttribute('aria-busy', 'true');
   let desenhar;
-  try { desenhar = await t.montar(); } catch (e) {
+  try { desenhar = await t.montar({ automatico }); } catch (e) {
     if (e.message === 'entrar' || meu !== pedidoAtual) return;
     // Na atualização automática, melhor manter os últimos números do que apagar a tela.
     if (sozinho) { $('quando').textContent = `Não atualizou: ${e.message}`; return; }
@@ -161,18 +186,26 @@ async function abrir({ sozinho = false } = {}) {
   if (!t.filtros) $('avisos').replaceChildren();
   document.body.classList.toggle('inteira', Boolean(t.inteira));
   sairDaEdicao();
+  if (sozinho) $('tela').classList.remove('entra'); // chegaram com a tela ainda entrando: só trocam, sem entrar outra vez
   desenhar();
+  desenhadoEm = pedido;
   $('tela').removeAttribute('aria-busy');
   mostrar('sistema');
   if (ondeEstava !== (ondeEstava = `${est.dash}/${est.tela}/${est.aba}`)) animar();
   if (onde) document.querySelector('main .rolagem')?.scrollTo(...onde);
 }
 app.abrir = abrir;
-app.reiniciar = async ({ sozinho = true } = {}) => {
+// soNumeros: nada mudou de lugar, só os números. Os pedidos vão juntos, e a versão guardada continua a de antes: se algo entrou no meio, a próxima pergunta busca de novo.
+app.reiniciar = async ({ sozinho = true, automatico = false, filtros = true, soNumeros = false } = {}) => {
+  if (soNumeros) {
+    const { versao } = est.inicio;
+    await Promise.all([api('inicio').then((i) => { est.inicio = { ...i, versao }; }), filtros ? carregarFiltros().catch(() => {}) : null, abrir({ sozinho, automatico })]);
+    desenharMenu(); escreverQuando();
+    return;
+  }
   est.inicio = await api('inicio');
   lerEndereco();
-  await carregarFiltros().catch(() => {});
-  await abrir({ sozinho });
+  await Promise.all([filtros ? carregarFiltros().catch(() => {}) : null, abrir({ sozinho, automatico })]);
 };
 const mudar = () => { est.pagina = 0; abrir(); };
 $('mais-filtros').addEventListener('click', (ev) => ev.currentTarget.setAttribute('aria-expanded', String(document.querySelector('.filtros').classList.toggle('abertos'))));
@@ -186,7 +219,7 @@ $('f-periodo').addEventListener('change', (ev) => {
 const escolherDatas = () => calendario($('f-datas'), { de: est.de, ate: est.ate, intervalo: true, ultimo: hoje(), escolher: (de, ate) => { Object.assign(est, { de, ate }); mudar(); } });
 $('f-datas').append(icone('calendario'));
 $('f-datas').addEventListener('click', escolherDatas);
-for (const f of FILTROS) $('f-' + f).addEventListener('change', mudar);
+for (const f of FILTROS.filter((x) => x !== 'conta')) $('f-' + f).addEventListener('change', mudar);
 $('imposto').checked = lembrar.ler('clave_imposto') !== '0';
 $('imposto').addEventListener('change', () => { lembrar.guardar('clave_imposto', $('imposto').checked ? '1' : '0'); abrir(); });
 
@@ -210,19 +243,42 @@ function fixar(sim) {
 fixar(lembrar.ler('clave_fixo') === '1');
 $('fixar').addEventListener('click', () => { const sim = $('fixar').getAttribute('aria-pressed') !== 'true'; lembrar.guardar('clave_fixo', sim ? '1' : '0'); fixar(sim); });
 
+// ---------- Números novos da Meta ----------
+// Uma conta e um assunto por pedido, todos ao mesmo tempo: cada um cabe no plano grátis. Se um falhar, os outros seguem.
+const ler = (tipos, como) => Promise.all(minhasContas().flatMap((c) => tipos.map((tipo) => api('atualizar', { ...como, conta: c.id, tipo }).catch(() => null))));
 $('atualizar').addEventListener('click', async () => {
   if (est.nova) { location.reload(); return; }
-  const [b, desde] = [$('atualizar'), Date.now()];
+  const [b, como] = [$('atualizar'), { desde: Date.now() }];
   b.disabled = true; b.textContent = 'Atualizando…';
-  try {
-    let r = { faltam: 1 };
-    // Segue até o fim mesmo se uma conta falhar; o erro dela aparece como aviso no painel.
-    for (let i = 0; i < 60 && r.faltam > 0; i++) r = await api('atualizar', { desde });
-    if (r.erro) recado(r.erro, true);
-  } catch { /* a tela abaixo mostra o problema */ }
-  await app.reiniciar().catch(() => {});
+  const falhou = (await ler(['gasto'], como)).find((r) => r?.erro); // o gasto primeiro: é o que muda os números
+  if (falhou) recado(falhou.erro, true);
+  await app.reiniciar({ soNumeros: true }).catch(() => {});
   b.disabled = false; b.textContent = 'Atualizar';
+  // O resto termina por trás: quem está ligado, orçamento e o gasto por hora.
+  await ler(['objetos', 'hora'], como);
+  if (!ocupada()) await app.reiniciar({ automatico: true }).catch(() => {});
 });
+
+// Chegou numa tela de números: o que está guardado aparece na hora, a Meta é lida por trás e os números trocam sozinhos.
+// O servidor pula o que foi lido há pouco. Se a Meta recusar, nada de recado: quem só trocou de tela não pediu nada.
+const DA_TELA = { resumo: ['gasto', 'hora'], campanhas: ['gasto', 'objetos'] };
+let [renovando, chegou, lendo, leuEm, desenhadoEm] = [false, false, false, 0, 0];
+async function renovar() {
+  chegou = true;
+  if (renovando) return; // quando terminar, olha de novo para a tela em que você estiver
+  renovando = true;
+  const espera = setTimeout(() => { lendo = true; escreverQuando(); }, 400); // resposta rápida não pisca o aviso
+  while (chegou && tela().filtros && !est.economia) {
+    chegou = false;
+    if ((await ler(DA_TELA[est.tela] ?? ['gasto'], { naTroca: true })).some((r) => r?.feitas)) leuEm = Date.now();
+    // Período longo lê muita coisa do banco, e o que já passou não muda com o gasto de hoje: fica para a próxima pergunta. Em Campanhas vale saber já quem está ligado.
+    if (chegou || leuEm <= desenhadoEm || ocupada() || descanso() > (est.tela === 'campanhas' ? 5 : 0)) continue;
+    await app.reiniciar({ automatico: true, filtros: false, soNumeros: true }).catch(() => {}); // "Atualizando…" fica até os números trocarem
+  }
+  clearTimeout(espera);
+  renovando = false; lendo = false;
+  escreverQuando();
+}
 
 // ---------- Volta do Facebook ----------
 // O código chega no endereço e vale uma vez: sai da barra antes de qualquer outra coisa. Sem sessão, espera você entrar.
@@ -241,6 +297,7 @@ const terminarPerfil = fazer(async () => {
   recado('Conectando o perfil…');
   $('tela').setAttribute('aria-busy', 'true');
   const r = await salvar('facebook/volta', dados).finally(() => $('tela').removeAttribute('aria-busy'));
+  if (r.falta) { pedirChave(r); return; }
   recado(`${r.nome} conectado: ${plural(r.achadas, 'conta encontrada', 'contas encontradas')}, ${plural(r.novas, 'nova', 'novas')}. Ligue as que quiser.`);
 });
 
@@ -271,16 +328,28 @@ addEventListener('hashchange', async () => {
   const outra = lerEndereco();
   desenharMenu(); // o menu responde na hora, antes de os números chegarem
   $('tela').setAttribute('aria-busy', 'true');
-  if (outra) await carregarFiltros().catch(() => {});
-  await abrir();
+  const filtros = outra ? carregarFiltros().catch(() => {}) : null;
+  if (escolhidos().length) await filtros; // o filtro ligado pode não existir na outra dashboard
+  await Promise.all([filtros, abrir()]);
   $('tela').focus({ preventScroll: true });
   scrollTo(0, 0);
+  renovar();
 });
+// Tocar no botão da tela em que você já está atualiza os números e volta para o alto.
+for (const id of ['menu', 'arvore']) $(id).addEventListener('click', (ev) => {
+  const a = ev.target.closest('a');
+  if (!a || a.hash !== location.hash || !tela().filtros) return;
+  ev.preventDefault();
+  scrollTo({ top: 0, behavior: 'smooth' });
+  $('atualizar').click();
+});
+// Voltar para o painel depois de olhar outra coisa também é chegar.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && est.inicio && !$('sistema').hidden) perguntar().then(renovar); });
 
 // Pergunta de meio em meio minuto se algo mudou. Só então recarrega, e nunca em cima do que você está fazendo.
 // Com o som ligado, pergunta também em outra aba e nas telas de configuração: é o que faz a venda tocar.
 const calada = () => $('sistema').hidden || (somEscolhido() === 'nenhum' && ocupada());
-const ocupada = () => document.hidden || !tela().filtros || document.querySelector('dialog, .flutua, .editando') || document.activeElement?.matches?.('input[type=search], .janela *, .linha-editor *') || marcando();
+const ocupada = () => document.hidden || !tela().filtros || document.querySelector('dialog, .flutua, .editando, #tela[aria-busy], .chavinha[aria-busy]') || document.activeElement?.matches?.('input[type=search], .janela *, .linha-editor *') || marcando();
 // Marcou agora há pouco: espera você terminar. Marca antiga não segura a atualização, porque continua no lugar depois dela.
 const marcando = () => Date.now() - Number(document.querySelector('[data-marcados]')?.dataset.marcados ?? 0) < 120e3;
 let ultimaTela = Date.now();
@@ -297,7 +366,7 @@ async function perguntar() {
     est.economia = economia;
     const virou = est.periodo !== 'livre' && String(datas(est.periodo, est.inicio.comeco)) !== `${est.de},${est.ate}`; // aba aberta que passou da meia-noite
     if (virou) [est.de, est.ate] = datas(est.periodo, est.inicio.comeco);
-    if (virou || (!economia && versao !== est.inicio.versao && Date.now() - ultimaTela >= descanso() * 60e3)) { ultimaTela = Date.now(); await app.reiniciar(); } else desenharBarra();
+    if (virou || (!economia && versao !== est.inicio.versao && Date.now() - ultimaTela >= descanso() * 60e3)) { ultimaTela = Date.now(); await app.reiniciar({ automatico: !virou }); } else desenharBarra();
   } catch { /* tenta na próxima */ }
 }
 app.perguntar = perguntar;
@@ -312,9 +381,8 @@ async function comecar() {
   // Sem checkout ligado, hoje ainda não tem venda para mostrar: abre em ontem.
   if (!est.inicio.avisos.ultimo_aviso && est.inicio.comeco < hoje()) { est.periodo = 'ontem'; [est.de, est.ate] = datas('ontem'); }
   lerEndereco();
-  await carregarFiltros().catch(() => {});
-  await abrir();
-  perguntar(); // guarda qual foi a última venda: só as próximas tocam
+  await Promise.all([carregarFiltros().catch(() => {}), abrir()]);
+  perguntar().then(renovar); // guarda qual foi a última venda: só as próximas tocam
   if (doFacebook) await terminarPerfil();
 }
 if (location.hash.startsWith(LINK)) mostrar('criar'); else comecar();

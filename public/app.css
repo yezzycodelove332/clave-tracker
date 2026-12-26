@@ -204,6 +204,8 @@ main > .pilulas { justify-self: start; }
 .avisos { display: grid; gap: 8px; }
 .avisos:empty { display: none; }
 .aviso { background: rgb(255 184 77 / .12); border-radius: 13px; padding: 10px 15px; }
+.avisos .aviso { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px 6px 15px; }
+.avisos .aviso .icone { flex: none; }
 .quadro-topo { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .vazio { padding: 6px 0 4px; color: var(--fraco); max-width: 66ch; }
 .nota { margin-top: 14px; font-size: 13.5px; }
@@ -222,6 +224,12 @@ main > .duas-colunas { gap: var(--vao); }
 .filtros > label:first-child, .filtros > [data-filtro="produto"] { flex-grow: 1.45; }
 .filtros select, .filtros input { font-size: 14.5px; color: var(--texto); }
 .datas { flex-basis: 100%; }
+#f-conta { width: 100%; min-width: 0; padding-right: 32px; background-repeat: no-repeat; background-position: right 12px center;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23d5cde3' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E"); }
+#f-conta span { overflow: hidden; text-overflow: ellipsis; }
+.contas-filtro { display: grid; }
+.contas-filtro .marcar { padding: 9px 11px; border-radius: 11px; cursor: pointer; }
+.contas-filtro .marcar:hover { background: rgb(168 85 247 / .2); }
 .datas .data { min-width: 230px; }
 .chave { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 0 18px 16px; }
 
@@ -335,6 +343,11 @@ main > .duas-colunas { gap: var(--vao); }
 .horas { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; }
 .horas button { background: var(--fundo); border: 0; border-radius: 10px; padding: 6px 0; min-height: 38px; color: var(--fraco); }
 .horas button[aria-pressed="true"] { background: var(--degrade); color: var(--no-roxo); font-weight: 600; }
+/* O que a página de vendas precisa ter: numerado, para conferir um por um */
+.precisa { display: grid; gap: 20px; padding: 6px 0; list-style: none; counter-reset: item; }
+.precisa li { counter-increment: item; position: relative; display: grid; gap: 6px; min-width: 0; padding-left: 44px; }
+.precisa li::before { content: counter(item); position: absolute; left: 0; top: -4px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--degrade); color: var(--no-roxo); font-weight: 700; }
+.precisa .copiar { margin-top: 4px; }
 .conferencia { display: grid; gap: 10px; }
 .conferencia li { display: flex; gap: 11px; }
 .conferencia span { display: grid; }
@@ -413,17 +426,29 @@ td .duas small { overflow: hidden; text-overflow: ellipsis; }
 .item-nome small { overflow: hidden; text-overflow: ellipsis; color: var(--fraco); font-size: 12.5px; }
 .pontinhos { width: 30px; height: 30px; } .pontinhos svg { width: 17px; height: 17px; }
 .campanhas .k-vendas b { font-size: 16px; }
-.campanhas .zero { color: var(--apagado); font-weight: 500; }
+.campanhas .zero, .campanhas .nada { color: var(--apagado); font-weight: 500; }
 .campanhas .ficha { font-size: 14px; font-weight: 600; padding: 2px 11px; }
 .campanhas .ficha:not(.ganho, .perda) { border-color: transparent; padding: 0; color: var(--fraco); }
-.com-barra { display: inline-grid; gap: 4px; min-width: 84px; }
-.com-barra i { justify-self: end; height: 3px; border-radius: 9px; background: var(--vivo); }
-@media (min-width: 761px) { .com-barra { display: inline-block; position: relative; } .com-barra i { position: absolute; right: 0; bottom: -6px; } } /* fora da conta da altura: o número fica na linha dos outros */
 .editavel { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; background: var(--painel2); border: 0; border-radius: 10px; font-weight: 500; }
 .editavel[aria-expanded="true"] { box-shadow: 0 0 0 1.5px var(--roxo); }
 .editavel svg { width: 14px; height: 14px; color: var(--fraco); }
-.desligada .item-nome button, .desligada .item-nome > span, .desligada td:not(:first-child) { opacity: .74; }
+.desligada .item-nome button, .desligada .item-nome > span { opacity: .74; }
 .solta td { color: var(--fraco); }
+
+/* Tabela de números no computador: uma linha entre as colunas, faixa no título e no total, e cor só no texto */
+@media (min-width: 761px) {
+  .grelha { --faixa: #282039; border-collapse: separate; border-spacing: 0; }
+  .grelha :is(th, td) { padding-inline: 16px; } .grelha :is(th, td):first-child { padding-left: 19px; }
+  .grelha :is(th, td):not(:last-child) { border-right: var(--borda); } /* na direita: a coluna do nome fica parada e leva a linha dela junto */
+  .grelha thead th { font-size: 12.5px; font-weight: 600; color: #d5cbe6; }
+  main .rolagem .grelha :is(thead th, tfoot td) { background: var(--faixa); }
+  .grelha tbody tr:hover td { background: #211b2f; }
+  .campanhas.grelha .item { width: clamp(290px, 24.5vw, 400px); }
+  .campanhas.grelha .k-vendas b { font-size: inherit; font-weight: 700; } .campanhas.grelha .k-vendas .zero { font-weight: 500; }
+  .campanhas.grelha .ficha { padding: 0; background: none; font-size: inherit; }
+  .campanhas.grelha .editavel { position: relative; padding: 5px 0; background: none; } /* o lápis aparece ao passar o mouse, no espaço à esquerda do valor */
+  .campanhas.grelha .editavel svg { position: absolute; right: calc(100% + 5px); opacity: 0; } .campanhas.grelha :is(tr:hover, .editavel:focus-visible) svg { opacity: 1; }
+}
 .marcados { position: sticky; top: 8px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; padding: 9px 12px; border-radius: 13px; background: linear-gradient(110deg, #3a2470, #54216a); box-shadow: 0 10px 28px rgb(0 0 0 / .35); }
 .marcados .botao { background: rgb(255 255 255 / .14); } .marcados .botao.forte { background: #fff; color: #4c1d95; }
 .marcados b { margin-right: auto; } .marcados .mais-acoes { padding-inline: 10px; gap: 4px; }
@@ -447,7 +472,7 @@ td .duas small { overflow: hidden; text-overflow: ellipsis; }
 .dois-lados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px; }
 .lado-todas, .lado-escolhidos { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-width: 0; height: min(540px, 100dvh - 250px); }
 .todas, .escolhidos { position: relative; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--contorno) transparent; }
-.grupo + .grupo { margin-top: 12px; } .grupo h4 { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--claro); }
+.grupo + .grupo { margin-top: 12px; } .passo > .grupo { display: grid; gap: 12px; } .grupo h4 { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--claro); }
 .lado-escolhidos h3 { display: flex; justify-content: space-between; align-items: center; min-height: 38px; } .escolhidos { display: grid; gap: 6px; align-content: start; }
 .escolhido { display: flex; align-items: center; min-height: 40px; border-radius: 11px; background: var(--painel2); cursor: grab; user-select: none; -webkit-user-select: none; } .escolhido span { flex: 1; min-width: 0; padding-block: 5px; overflow-wrap: anywhere; } .escolhido .icone { width: 38px; height: 38px; }
 .alca { flex: none; display: grid; place-items: center; width: 38px; height: 40px; padding: 0; background: none; border: 0; color: var(--apagado); cursor: grab; touch-action: none; } .alca svg { width: 18px; height: 18px; }
@@ -609,8 +634,8 @@ main.entra .barras i { transform-origin: left; animation: estica .7s .12s var(--
   .em-cartao.largos tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .em-cartao small { font-weight: 400; } .em-cartao .item { width: auto; }
   .em-cartao .editavel { max-width: 100%; margin: 0; padding: 4px 9px; } .em-cartao .editavel svg { display: none; }
-  .campanhas td:nth-child(n+11), .campanhas .solta td:empty { display: none; } .campanhas .pontinhos { width: 36px; margin-right: -8px; }
-  .campanhas .ficha { font-size: 14px; padding-inline: 7px; letter-spacing: -.01em; } .campanhas .k-vendas b { font-size: 16px; line-height: 1.35; } .com-barra i { justify-self: start; }
+  .campanhas td:nth-child(n+14), .campanhas .solta td:empty { display: none; } .campanhas .pontinhos { width: 36px; margin-right: -8px; }
+  .campanhas .ficha { font-size: 14px; padding-inline: 7px; letter-spacing: -.01em; } .campanhas .k-vendas b { font-size: 16px; line-height: 1.35; }
   .passar { display: none; } .mostrar-mais { position: static; margin: 14px auto; }
   .vendas td:nth-child(5) { grid-column: span 2; } .vendas .ligacao b { white-space: normal; } .vendas .com-selo { font-weight: 500; }
 

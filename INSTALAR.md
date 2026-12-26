@@ -55,11 +55,12 @@ O painel lê os anúncios por um app seu na Meta. É grátis e se faz uma vez.
 3. Em casos de uso, escolha o de **criar e gerenciar anúncios com a API de Marketing**.
 4. Em empresa, pode deixar sem conectar nenhum portfólio.
 5. Avance até o fim e abra o painel do app. Não precisa publicar o app nem pedir análise para usar com as suas próprias contas.
-6. No painel da Clave Tracker, abra **Integrações**, **Meta Ads** e clique em **Adicionar perfil**. A janela pede três coisas e tem o link de cada uma:
+6. No painel da Clave Tracker, abra **Integrações**, **Meta Ads** e clique em **Adicionar perfil**. Na primeira vez, a janela pede duas coisas:
    - o **número do app**, que aparece no alto da página dele na Meta;
-   - na Meta, no login do app, em "URIs de redirecionamento do OAuth válidos", **colar o endereço que a janela mostra** e salvar;
-   - a **chave secreta**, nas configurações básicas do app. Cole direto no painel, nunca em conversa.
+   - na Meta, no login do app, em "URIs de redirecionamento do OAuth válidos", **colar o endereço que a janela mostra** e salvar.
 7. Clique em **Entrar com o Facebook**, deixe tudo marcado e confirme. As suas contas de anúncio aparecem na lista: ligue as que quiser.
+
+Se a Meta liberar só por pouco tempo, ou não aceitar, o painel pede também a **chave secreta** do app e mostra onde copiar. Cole direto no painel, nunca em conversa.
 
 O acesso dura uns 60 dias. Uma semana antes, o painel avisa: é só clicar em **Reconectar**.
 
@@ -90,14 +91,17 @@ Em **Integrações**, **UTMs**, copie o **Código dos anúncios** e cole em cada
 
 Anúncio que já usa o formato `nome|ID` (`utm_campaign={{campaign.name}}|{{campaign.id}}`) não precisa trocar.
 
-## 8. Colocar o script na página
+## 8. Preparar a página de vendas
 
-Na mesma tela:
+Na mesma tela, dentro da dashboard da oferta. A página precisa de três coisas, e mais nada:
 
-1. Escreva o endereço do seu checkout e copie o **Script da página**.
-2. Cole antes de `</head>`, em todas as páginas da oferta.
-3. Em sites liberados, adicione o endereço da página. Só entram números vindos dali.
-4. Abra a aba **Testes** e confira a página. Ela diz se o script está lá e se a UTM chega ao checkout.
+1. **O script no head.** Copie e cole antes de `</head>`, em todas as páginas que a pessoa vê antes de comprar. Cada oferta tem o código dela.
+2. **O link do checkout no botão de comprar**, de qualquer plataforma. Não escreva UTM no link: ela entra sozinha no clique.
+3. **Nenhum pixel da Meta colado nela.** O script já carrega o pixel quando ele está ligado, e os dois juntos contariam em dobro.
+
+O endereço da página aparece no painel sozinho, na primeira visita. O IC é de quem sai mesmo para o checkout. Para contar pelo texto do botão, pelo link ou pela classe, clique em **Mudar**, em **Como o IC é contado**.
+
+Depois abra a aba **Testes** e confira a página. Ela diz se o script é o certo, quais botões contam como IC e se a UTM chega ao checkout.
 
 ## 9. Receber os avisos no celular
 
@@ -180,4 +184,6 @@ npx wrangler d1 delete clave-tracker
 | O Facebook reclama de permissão não suportada | O app foi criado sem o caso de uso de anúncios. Adicione em Casos de uso ou crie outro app |
 | Faltou uma conta de anúncio | Adicionar perfil de novo e, na página da Meta, Editar configurações |
 | A venda não apareceu | Webhooks, Avisos recebidos. Se o aviso não está lá, o checkout não mandou. Se está marcado para conferir, diga ali mesmo qual é o campo certo |
-| A visita não aparece | Aba Testes. O mais comum é faltar o site em sites liberados |
+| A visita não aparece | Aba Testes. O mais comum é o script não estar na página, ou ser o de outra oferta |
+| O IC não aparece | Aba Testes: ela lista os botões que contam. Botão que abre o checkout por programação, sem link, pode ser contado pelo texto, em UTMs, Mudar |
+| Apareceu um endereço que não é seu | Alguém copiou a sua página com o script junto. Em UTMs, clique em Bloquear ao lado dele |

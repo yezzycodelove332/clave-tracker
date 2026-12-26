@@ -11,7 +11,7 @@ export function cartoesDe(guardado) {
 }
 export async function dashboards(db) {
   return (await linhas(db, 'SELECT * FROM dashboards ORDER BY ordem, criada_em')).map((d) => ({
-    ...d, contas: deJson(d.contas, []), palavras: deJson(d.palavras, []), perfis: deJson(d.perfis, []), ...cartoesDe(d.cartoes) }));
+    ...d, contas: deJson(d.contas, []), palavras: deJson(d.palavras, []), perfis: deJson(d.perfis, []), ic: deJson(d.ic, null), ...cartoesDe(d.cartoes) }));
 }
 // Cada item é "id" ou "id:largura", de 2 a 12 partes. Mexer em um tamanho de tela não toca no outro.
 export async function salvarCartoes(db, { dash, onde, cartoes }) {
@@ -60,9 +60,10 @@ export async function aplicar(db) {
   await situar(db);
 }
 
-// Dona da venda: a do webhook, se ele for de uma oferta só; senão a da campanha; senão a do produto.
+// Dona da venda: a do webhook, se ele for de uma oferta só; senão a da campanha; senão a do produto; senão a da compra principal, no upsell que não diz nada disso.
 const donaDaVenda = (db, id = null) => consulta(db, `UPDATE vendas SET dash_id = n.d FROM (
-      SELECT v.id, COALESCE(w.dash_id, c.dash_id, p.dash_id) AS d FROM vendas v LEFT JOIN webhooks w ON w.id = v.webhook_id
+      SELECT v.id, COALESCE(w.dash_id, c.dash_id, p.dash_id, (SELECT COALESCE(gw.dash_id, gc.dash_id, gp.dash_id) FROM vendas g LEFT JOIN webhooks gw ON gw.id = g.webhook_id
+          LEFT JOIN objetos gc ON gc.id = g.campanha_id LEFT JOIN produtos gp ON gp.nome = g.produto WHERE g.id = v.grupo AND v.grupo <> v.id)) AS d FROM vendas v LEFT JOIN webhooks w ON w.id = v.webhook_id
         LEFT JOIN objetos c ON c.id = v.campanha_id LEFT JOIN produtos p ON p.nome = v.produto ${id ? 'WHERE v.id = ?1' : ''}) n
     WHERE n.id = vendas.id AND n.d IS NOT vendas.dash_id`, ...(id ? [id] : []));
 export const situar = (db) => juntas(db, [donaDaVenda(db)]);
@@ -101,7 +102,7 @@ export async function salvarDashboard(db, dados, agora) {
     // Cópia: leva os cartões escolhidos na dashboard de origem.
     const { cartoes = null } = dados.copiar ? (await uma(db, 'SELECT cartoes FROM dashboards WHERE id = ?', String(dados.copiar))) ?? {} : {};
     const { fim } = await uma(db, 'SELECT COALESCE(MAX(ordem), 0) + 1 AS fim FROM dashboards');
-    await rodar(db, 'INSERT INTO dashboards (id, nome, ordem, contas, palavras, cartoes, criada_em) VALUES (?, ?, ?, ?, ?, ?, ?)', id, nome, fim, JSON.stringify(contas), JSON.stringify(palavras), cartoes, agora);
+    await rodar(db, 'INSERT INTO dashboards (id, nome, ordem, contas, palavras, cartoes, criada_em, codigo) VALUES (?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(6))))', id, nome, fim, JSON.stringify(contas), JSON.stringify(palavras), cartoes, agora);
   }
   if (contas.length) {
     await rodar(db, 'UPDATE contas SET ativa = 1 WHERE ativa = 0 AND id IN (SELECT value FROM json_each(?))', JSON.stringify(contas));

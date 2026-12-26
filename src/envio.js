@@ -149,7 +149,7 @@ const entrar = (db, x, v, { nome, chave, quando, motivo = null }, agora) => cons
 // Uma compra por pedido, com o principal e os extras somados.
 export async function enviarVenda(env, v, { pixels, ajustes }, agora) {
   const nome = v.situacao === 'paga' ? 'Purchase' : v.situacao === 'pendente' ? 'AddPaymentInfo' : null;
-  if (!v.mudou || !nome || v.fora) return;
+  if (!v.mudou || !nome || v.fora || (v.upsell && nome !== 'Purchase')) return;
   const db = env.DB;
   const daOferta = pixels.filter((x) => !v.dash_id || !x.dash_id || x.dash_id === v.dash_id);
   if (!daOferta.length) return; // sem pixel para esta oferta, nada sobre a pessoa é guardado
@@ -170,7 +170,7 @@ async function outraDoPedido(db, x, v, dados, quando, agora) {
   const por = async (motivo = null) => (await juntas(db, [entrar(db, x, v, { nome: 'Purchase', chave: v.id === v.grupo ? v.id + ':2' : v.id, quando, motivo }, agora)]))[0].results[0] ?? null;
   if (!mesmaPessoa(deJson(dona.dados, {}), dados)) return por(); // duas pessoas com o mesmo código de pedido são duas compras
   if (dona.situacao === 'esperando') return null; // vai somado
-  await salvarAjuste(db, 'separa:' + v.plataforma, '1'); // da próxima vez, a compra desta plataforma espera o extra
+  if (!v.upsell) await salvarAjuste(db, 'separa:' + v.plataforma, '1'); // da próxima vez, a compra desta plataforma espera o extra. O upsell vem minutos depois: esperar não adiantaria
   await por('extra');
   return null;
 }
@@ -184,11 +184,12 @@ const sobreAVenda = (db, x, { id, venda_id: venda, em, evento: nome }) => [
   consulta(db, `WITH eu AS (SELECT json_extract(dados, '$.em[0]') AS em, json_extract(dados, '$.ph[0]') AS ph FROM contatos WHERE venda_id = ?),
       todos AS (SELECT json_extract(dados, '$.em[0]') AS em, json_extract(dados, '$.ph[0]') AS ph, json_extract(dados, '$.fn[0]') || COALESCE(json_extract(dados, '$.ln[0]'), '') AS nome FROM contatos)
     SELECT COUNT(DISTINCT CASE WHEN t.em = eu.em THEN t.nome END) AS em, COUNT(DISTINCT CASE WHEN t.ph = eu.ph THEN t.nome END) AS ph FROM todos t, eu`, venda),
-  consulta(db, "SELECT json_extract(s.value, '$.site') AS site FROM vendas v, ajustes a, json_each(a.valor) s WHERE v.id = ? AND a.chave = 'sites' AND json_extract(s.value, '$.dash_id') = v.dash_id LIMIT 1", venda),
+  consulta(db, "SELECT json_extract(s.value, '$.site') AS site FROM vendas v, ajustes a, json_each(a.valor) s WHERE v.id = ? AND a.chave = 'sites' AND json_extract(s.value, '$.dash_id') = v.dash_id AND json_extract(s.value, '$.fora') IS NULL LIMIT 1", venda),
   ...(nome === 'Purchase' ? [
-    // Os extras que vieram como pedido separado.
+    // Os extras que vieram como pedido separado e não foram sozinhos.
     consulta(db, `SELECT o.*, c.dados FROM vendas v JOIN vendas o ON o.grupo = v.grupo AND o.id <> v.id AND o.dia IN (v.dia, date(v.dia, '+1 day')) AND o.situacao = 'paga' AND o.fora = 0
-      LEFT JOIN contatos c ON c.venda_id = o.id WHERE v.id = ?`, venda),
+        AND NOT EXISTS (SELECT 1 FROM pixel_eventos e WHERE e.pixel_id = ?2 AND e.evento = 'Purchase' AND e.chave = o.id AND e.id <> ?3)
+      LEFT JOIN contatos c ON c.venda_id = o.id WHERE v.id = ?1`, venda, x.id, id),
     // Por quanto este produto costuma sair.
     consulta(db, "SELECT o.bruto FROM vendas v JOIN vendas o ON o.dia BETWEEN date(v.dia, '-30 days') AND v.dia AND o.produto = v.produto AND o.situacao = 'paga' AND o.id <> v.id WHERE v.id = ? ORDER BY o.dia DESC LIMIT 15", venda),
     // A mesma venda chegando por dois webhooks: vale a que entrou primeiro.

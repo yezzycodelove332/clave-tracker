@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { linhas, rodar, uma } from '../src/banco.js';
 import { girarPixel } from '../src/envio.js';
-import { AGORA, ambiente, CELULAR, conta, contar, HOJE, objeto, UTMS, wiven } from './apoio.mjs';
+import { AGORA, ambiente, CELULAR, codigoDe, conta, contar, HOJE, objeto, UTMS, wiven } from './apoio.mjs';
 
 const MIN = 60e3;
 const ACESSO = 'ACESSO-DO-PIXEL-' + 'x'.repeat(40);
@@ -31,7 +31,7 @@ async function cenario({ modo = 'ligado', ...pixel } = {}) {
   await conta(a.db, '1');
   await objeto(a.db, '120000000000000001', 'campanha', '1', 'bordado | teste');
   await a.mandar('dashboards', { nome: 'Bordado', contas: ['1'], palavras: ['bordado'] });
-  await a.mandar('sites', { site: 'loja.test', dash_id: 'bordado' });
+  const daOferta = await codigoDe(a.db, 'bordado');
   const { id } = await a.mandar('pixels', { nome: 'Pixel Bordado', numero: NUMERO, acesso: ACESSO, dash_id: 'bordado', ...pixel });
   if (modo !== 'ensaio') await a.mandar('pixels/modo', { id, modo, confirmado: true });
   const w = await a.webhook('wiven');
@@ -39,7 +39,7 @@ async function cenario({ modo = 'ligado', ...pixel } = {}) {
   return { ...a, m, w, id, compras,
     vender: (tx, extra = {}, transacao = {}, agora = AGORA, caminho = w.caminho) => a.pedir('POST', caminho, { agora, corpo: wiven('TRANSACTION_PAID', { client: MARIA, trackProps: UTMS, ...extra }, { id: tx, status: 'COMPLETED', ...transacao }) }),
     pagina: async (t, x = {}, { agora = AGORA, site = 'loja.test', cf } = {}) => {
-      const r = await a.pedir('POST', '/e', { agora, corpo: { id: `${t}-${agora}`, v: VISITANTE, t, p: '/oferta?x=1', u: UTMS, fbp: FBP, fbc: FBC, x: [], ...x }, cabecalhos: { origin: 'https://' + site, 'user-agent': CELULAR, 'cf-connecting-ip': '203.0.113.9' } });
+      const r = await a.pedir('POST', '/e', { agora, corpo: { id: `${t}-${agora}`, c: daOferta, v: VISITANTE, t, p: '/oferta?x=1', u: UTMS, fbp: FBP, fbc: FBC, x: [], ...x }, cabecalhos: { origin: 'https://' + site, 'user-agent': CELULAR, 'cf-connecting-ip': '203.0.113.9' } });
       return { status: r.status, corpo: r.status === 200 ? await r.json() : null };
     },
     girar: (minutos) => girarPixel(a.env, AGORA + minutos * MIN),
@@ -279,6 +279,26 @@ test('order bump em pedido separado: uma compra só, com o valor somado', async 
   assert.deepEqual(c.compras().slice(1).map((e) => [e.event_id, e.custom_data.value]), [['cakto:B3', 9]]);
 });
 
+test('upsell minutos depois: a compra não vai de novo, e as próximas não passam a esperar', async () => {
+  const c = await cenario({ eventos: ['Purchase', 'AddPaymentInfo'] });
+  const upsell = (tx, minuto, situacao = 'COMPLETED') => c.pedir('POST', c.w.caminho, { agora: AGORA + minuto * MIN, corpo: wiven(situacao === 'PENDING' ? 'TRANSACTION_CREATED' : 'TRANSACTION_PAID', { client: MARIA, orderItems: [{ price: 27.9, product: { id: 'u', name: 'Upsell' } }] }, { id: tx, status: situacao, amount: 27.9, createdAt: new Date(AGORA + 3 * MIN).toISOString() }) });
+  await c.vender('f1');
+  await upsell('u1', 3, 'PENDING'); await upsell('u1', 6);
+  assert.deepEqual((await c.envios()).map((e) => [e.evento, e.chave, e.situacao, e.motivo]), [['Purchase', 'wiven:f1', 'enviado', null], ['Purchase', 'wiven:u1', 'travado', 'extra']]);
+  assert.equal(await contar(c.db, 'ajustes', "chave LIKE 'separa:%'"), 0);
+  await c.vender('f2', { client: { name: 'Ana', email: 'ana.lima@gmail.com', phone: '21988880000' } });
+  assert.deepEqual(c.compras().map((e) => e.event_id), ['wiven:f1', 'wiven:f2']);
+});
+
+test('upsell que foi sozinho não soma de novo na compra principal', async () => {
+  const c = await cenario();
+  const [front, upsell] = [['f', 'Front', 0], ['u', 'Upsell', 2]].map(([id, name, n]) => [id, { orderItems: [{ price: 10, product: { id, name } }] }, { amount: 10, createdAt: new Date(AGORA + n * MIN).toISOString() }]);
+  await c.vender(...upsell, AGORA + 3 * MIN);
+  await c.vender(...front, AGORA + 4 * MIN);
+  assert.equal((await uma(c.db, 'SELECT COUNT(DISTINCT grupo) AS n FROM vendas')).n, 1);
+  assert.deepEqual(c.compras().map((e) => [e.event_id, e.custom_data.value]), [['wiven:u', 10], ['wiven:f', 10]]);
+});
+
 test('visita que é só palpite não empresta os dados de uma pessoa para outra', async () => {
   const c = await cenario();
   await c.pagina('ic', { o: 'OFERTA1' }, { agora: Date.parse('2026-12-24T13:58:00Z') });
@@ -346,14 +366,22 @@ test('página: IC sai uma vez, visita só soma, e o navegador recebe o mesmo có
   assert.equal((await c.pagina('visita', { id: 'chegada-0003', x: ['utmify'] })).corpo, null);
   assert.equal((await c.pagina('visita', { id: 'chegada-0004', x: [NUMERO] })).corpo, null, 'o mesmo pixel já está posto na página');
   assert.equal(c.m.eventos.length, antes, 'com outra ferramenta na página, nada sai daqui');
-  assert.ok((await c.pegar('pixels')).outros['loja.test'].utmify);
   assert.equal((await c.pagina('visita', { id: 'chegada-0005', x: ['555000111222'] })).status, 200, 'pixel de outro número não atrapalha');
+  // As telas mostram quem mais está na página. Tirou o código de lá? O aviso some sozinho, mas só com a página já carregada.
+  const vistos = async () => Object.keys((await c.pegar('pagina')).outros['loja.test']).sort().join();
+  assert.equal(await vistos(), [NUMERO, '555000111222', 'utmify'].sort().join());
+  await c.pagina('visita', { id: 'chegada-0008', x: [] });
+  assert.equal(await vistos(), [NUMERO, '555000111222', 'utmify'].sort().join(), 'na chegada a página ainda está carregando');
+  await c.pagina('viu', { id: 'chegada-0008', x: ['utmify'] });
+  assert.equal(await vistos(), 'utmify');
+  await c.pagina('ic', { id: 'ida-sem-ninguem', x: [] });
+  assert.equal(await vistos(), '');
+  assert.deepEqual((await c.pegar('pagina')).pixels.map((x) => [x.numero, x.modo, x.livre]), [[NUMERO, 'ligado', 0]]);
 
-  await c.mandar('sites', { site: 'outra.test' }); // site sem oferta dita e visita sem anúncio conhecido: não dá para saber o pixel
-  const n = c.m.eventos.length;
-  await c.pagina('visita', { id: 'chegada-0006', u: {} }, { site: 'outra.test' });
+  const n = c.m.eventos.length; // script da Geral e visita sem anúncio conhecido: não dá para saber o pixel
+  await c.pagina('visita', { id: 'chegada-0006', c: await codigoDe(c.db), u: {} }, { site: 'outra.test' });
   assert.equal(c.m.eventos.length, n);
-  assert.equal((await c.pagina('visita', { id: 'chegada-0007' }, { site: 'intruso.test' })).status, 403);
+  assert.equal((await c.pagina('visita', { id: 'chegada-0007', c: undefined }, { site: 'intruso.test' })).status, 403);
 });
 
 test('com o pixel desligado nada sobre a pessoa é guardado', async () => {
@@ -375,8 +403,9 @@ test('cadastro: número repetido, acesso pela metade, oferta não dita e ligar s
   await c.mandar('pixels', { id: c.id, eventos: [] });
   await recusado({ id: c.id, modo: 'ligado', confirmado: true }, /o que este pixel/, 'pixels/modo');
   assert.equal((await c.pegar('pixels')).pixels[0].modo, 'ensaio');
-  const { id } = await c.mandar('pixels', { numero: '9999999999', dash_id: null });
-  assert.equal((await c.pegar('pixels')).pixels.find((x) => x.id === id).dash_id, null, 'todas as ofertas, só dizendo');
+  await recusado({ numero: '9999999999', dash_id: null }, /misturaria/);
+  await recusado({ id: c.id, dash_id: null }, /misturaria/);
+  assert.deepEqual((await c.pegar('pixels')).pixels.map((x) => x.dash_id), ['bordado'], 'cada pixel é de uma oferta');
 });
 
 test('trocar o número ou a oferta não manda para o pixel novo o que era do antigo', async () => {
@@ -426,7 +455,7 @@ test('apagar a dashboard não solta a taxa, a regra e o pixel dela para as outra
   assert.equal(c.m.eventos.length, 0);
 });
 
-test('integrações por dashboard: cada uma só vê os seus pixels, sites e testes, e nada se mistura', async () => {
+test('integrações por dashboard: cada uma só vê os seus pixels, páginas e testes, e nada se mistura', async () => {
   const c = await cenario();
   await conta(c.db, '2');
   await objeto(c.db, '120000000000000009', 'campanha', '2', 'horta | teste');
@@ -439,28 +468,19 @@ test('integrações por dashboard: cada uma só vê os seus pixels, sites e test
   await c.mandar('pixels/modo', { id: (await c.mandar('pixels', { nome: 'Pixel Horta', numero: '2222222222', acesso: ACESSO, dash_id: horta })).id, modo: 'ligado', confirmado: true });
   const foi = async (fazer) => { const n = c.m.pedidos.length; await fazer(); return c.m.pedidos.slice(n).map((p) => /\/(\d+)\/events/.exec(p.url)[1]); };
   let n = 0;
-  const visita = (u, site = 'loja.test') => foi(() => c.pagina('visita', { id: 'porta-000' + ++n, u }, { site }));
-  assert.deepEqual([await visita(UTMS), await visita({})], [[NUMERO], [NUMERO]], 'site de uma oferta só: até a visita sem anúncio é dela');
+  const [daHorta, daGeral] = [await codigoDe(c.db, horta), await codigoDe(c.db)];
+  const visita = (u, x = {}, site = 'loja.test') => foi(() => c.pagina('visita', { id: 'porta-000' + ++n, u, ...x }, { site }));
+  assert.deepEqual([await visita(UTMS), await visita({}), await visita(DELA)], [[NUMERO], [NUMERO], [NUMERO]], 'quem diz a oferta é o código da página, até na visita sem anúncio');
+  assert.deepEqual([await visita(UTMS, { c: undefined }), await visita({}, { c: undefined })], [[NUMERO], [NUMERO]], 'página com o script antigo, de um endereço de uma oferta só');
 
-  // O mesmo site nas duas dashboards: quem diz a oferta é o anúncio de cada visita.
-  await c.mandar('sites', { site: 'loja.test', dash_id: horta });
+  // O mesmo endereço nas duas ofertas: cada página com o código dela. No script antigo, sem código, quem diz é o anúncio de cada visita.
+  assert.deepEqual(await visita({}, { c: daHorta }), ['2222222222']);
   assert.deepEqual((await c.pegar('pagina')).sites, [{ site: 'loja.test', dash_id: 'bordado' }, { site: 'loja.test', dash_id: horta }]);
-  assert.deepEqual([await visita(UTMS), await visita(DELA), await visita({})], [[NUMERO], ['2222222222'], []], 'e a visita que não diz de onde veio não vai para pixel nenhum');
-  await c.mandar('sites', { site: 'loja.test', dash_id: horta });
-  await c.mandar('sites', { site: 'loja.test' });
-  assert.equal((await c.pegar('pagina')).sites.length, 2, 'repetir não duplica');
-  await c.mandar('sites', { site: 'loja.test', dash_id: horta, remover: true });
-  assert.deepEqual([(await c.pegar('pagina')).sites, await visita({})], [[{ site: 'loja.test', dash_id: 'bordado' }], [NUMERO]], 'sai só de uma');
+  assert.deepEqual([await visita({}), await visita(UTMS, { c: daHorta })], [[NUMERO], ['2222222222']]);
+  assert.deepEqual([await visita(UTMS, { c: undefined }), await visita(DELA, { c: undefined }), await visita({}, { c: undefined })], [[NUMERO], ['2222222222'], []], 'e a visita que não diz de onde veio não vai para pixel nenhum');
 
-  // Site da Geral passa a ser da dashboard que o adicionou; e dá para mudar de uma para outra.
-  await c.mandar('sites', { site: 'nova.test' });
-  await c.mandar('sites', { site: 'nova.test', dash_id: horta });
-  const nova = async () => (await c.pegar('pagina')).sites.filter((s) => s.site === 'nova.test').map((s) => s.dash_id);
-  assert.deepEqual(await nova(), [horta]);
-  await c.mandar('sites', { site: 'nova.test', de: horta, dash_id: 'bordado' });
-  assert.deepEqual(await nova(), ['bordado']);
-  await c.mandar('sites', { site: 'nova.test', de: 'bordado', dash_id: null });
-  assert.deepEqual([await nova(), await visita(DELA, 'nova.test')], [[null], ['2222222222']]);
+  // Script da Geral: também é o anúncio que diz.
+  assert.deepEqual([await visita(UTMS, { c: daGeral }, 'nova.test'), await visita(DELA, { c: daGeral }, 'nova.test'), await visita({}, { c: daGeral }, 'nova.test')], [[NUMERO], ['2222222222'], []]);
 
   // As últimas da lista são só as dela.
   await c.vender('p1');
@@ -472,12 +492,13 @@ test('integrações por dashboard: cada uma só vê os seus pixels, sites e test
   const real = c.env.BUSCAR;
   c.env.BUSCAR = async (u, op) => (String(u).startsWith('https://loja.com.br') ? new Response('<html></html>') : real(u, op));
   await c.mandar('testar', { endereco: 'https://loja.com.br', dash: horta });
-  const teste = async (dash) => Boolean((await c.pegar('pagina' + (dash ? '?dash=' + dash : ''))).teste);
+  const teste = async (dash) => Boolean((await c.pegar('teste' + (dash ? '?dash=' + dash : ''))).teste);
   assert.deepEqual([await teste(), await teste(horta), await teste('bordado')], [true, true, false]);
 
-  // Apagar a dashboard: o site só dela volta para a Geral, e o que também é de outra fica só na outra.
-  await c.mandar('sites', { site: 'loja.test', dash_id: horta });
-  await c.mandar('sites', { site: 'nova.test', dash_id: horta });
+  // Apagar a dashboard: a página dela continua contando na Geral, e a que também é de outra oferta fica só na outra.
+  await visita({}, { c: daHorta }, 'horta.test');
   await c.mandar('dashboards/apagar', { id: horta });
-  assert.deepEqual((await c.pegar('pagina')).sites, [{ site: 'loja.test', dash_id: 'bordado' }, { site: 'nova.test', dash_id: null }]);
+  assert.deepEqual((await c.pegar('pagina')).sites, [{ site: 'loja.test', dash_id: 'bordado' }, { site: 'nova.test', dash_id: null }, { site: 'horta.test', dash_id: null }]);
+  const antes = await contar(c.db, 'eventos');
+  assert.deepEqual([await visita(UTMS, { c: daHorta }, 'horta.test'), await contar(c.db, 'eventos')], [[NUMERO], antes + 1], 'o código dela já não existe, mas a página é reconhecida pelo endereço');
 });

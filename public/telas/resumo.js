@@ -19,7 +19,7 @@ const CARTOES = {
   contestadas: ['Vendas', 'Chargeback', num, (r) => r.contestadas.n, 'Compras contestadas no cartão.', 0, 1],
   cpc: ['Anúncios', 'CPC', reais, (r) => r.cpc, 'Custo por clique no link.'], ctr: ['Anúncios', 'CTR', (v) => pct(v, 2), (r) => r.ctr, 'Cliques divididos pelas impressões.'], cpm: ['Anúncios', 'CPM', reais, (r) => r.cpm, 'Custo por mil impressões.'],
   custo_ic: ['Anúncios', 'Custo por IC', reais, (r) => r.custo_ic, 'Gasto dividido pelas idas ao checkout.'], conexao: ['Anúncios', 'Conexão', pct, (r) => r.conexao, 'De quem clicou, quantos carregaram a página.'], visita_ic: ['Anúncios', 'Visita para IC', pct, (r) => r.visita_ic],
-  ic_venda: ['Anúncios', 'IC para Venda', pct, (r) => r.ic_venda, null, 0, 1], visita_venda: ['Anúncios', 'Visita para Venda', pct, (r) => r.visita_venda, null, 0, 1], gancho: ['Anúncios', 'Gancho do Vídeo', pct, (r) => r.gancho, 'Quem viu 3 segundos, sobre as impressões.'], segura: ['Anúncios', 'Viu 75% do Vídeo', pct, (r) => r.segura],
+  ic_venda: ['Anúncios', 'IC para Venda', pct, (r) => r.ic_venda, null, 0, 1], visita_venda: ['Anúncios', 'Visita para Venda', pct, (r) => r.visita_venda, null, 0, 1], gancho: ['Anúncios', 'Gancho do Vídeo', pct, (r) => r.gancho, 'Quem viu 3 segundos, sobre as impressões.'], segura: ['Anúncios', 'Viu 75% do Vídeo', pct, (r) => r.segura], corpo: ['Anúncios', 'Conversão de Body', (v) => pct(v, 2), (r) => r.corpo, 'Vendas divididas por quem viu 75% do vídeo.', 0, 1],
   taxas: ['Custos', 'Taxas', reais, (r) => r.taxas, 'Taxa da plataforma mais as taxas que você cadastrou.', 0, 1], imposto_venda: ['Custos', 'Imposto sobre Vendas', reais, (r) => r.imposto_venda, null, 0, 1], custo_produto: ['Custos', 'Custo dos Produtos', reais, (r) => r.custo_produto, null, 0, 1],
   imposto: ['Custos', 'Imposto Meta Ads', reais, (r) => r.imposto, 'Porcentagem que você colocou em cada conta, na tela Taxas.'], despesas: ['Custos', 'Despesas', reais, (r) => r.despesas, 'O que você cadastrou na tela Despesas.'],
 };
@@ -27,7 +27,8 @@ const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 's�
 const lista = (dados, nome) => barras(dados.filter((l) => l.vendas).slice(0, 8).map((l) => ({ nome: nome(l.id), n: l.vendas })));
 // nome, menor largura, desenho (contexto, largura), explicação. por: o relatório de que ele precisa.
 const QUADROS = {
-  funil: ['Funil de Conversão (Meta Ads)', 5, ({ r }) => funil([{ nome: 'Cliques', valor: r.cliques }, { nome: 'Vis. Página', valor: r.visitas }, { nome: 'ICs', valor: r.ic }, { nome: 'Vendas Inic.', valor: r.pedidos }, { nome: 'Vendas Apr.', valor: r.vendas }]), (x) => `Cliques, visitas e ICs vêm da Meta. A porcentagem é sempre sobre os cliques.${x.nosso}`],
+  funil: ['Funil de Conversão (Meta Ads)', 5, ({ r }) => funil([{ nome: 'Cliques', valor: Math.max(r.cliques, r.visitas) }, { nome: 'Vis. Página', valor: r.visitas }, { nome: 'ICs', valor: r.ic }, { nome: 'Vendas Inic.', valor: r.pedidos }, { nome: 'Vendas Apr.', valor: r.vendas }]), ({ r }) => (r.da_pagina ? `Visitas e ICs são contados na hora, pelo código que está na sua página. Os cliques vêm da Meta, com uns 15 minutos de atraso. A porcentagem é sempre sobre os cliques. A Meta também demora para reconhecer quem passou: até agora foram ${plural(r.visitas_meta, 'visita', 'visitas')} e ${plural(r.ic_meta, 'IC', 'ICs')}.`
+    : 'Cliques, visitas e ICs vêm da Meta. A porcentagem é sempre sobre os cliques. Com o código da Clave Tracker na página, visitas e ICs passam a contar na hora.')],
   pagamento: ['Vendas por Pagamento', 3, ({ pagas, outros, antigas }) => [rosca([{ nome: 'Pix', valor: pagas.pix?.pagas ?? 0, cor: 'var(--vivo)', traco: 'url(#tinta)' }, { nome: 'Cartão', valor: pagas.cartao?.pagas ?? 0, cor: '#f3b0ff' }, { nome: 'Boleto', valor: pagas.boleto?.pagas ?? 0, cor: 'var(--atencao)' }, { nome: 'Outros', valor: outros, cor: 'var(--perda)' }]),
     antigas ? el('p', { class: 'nota fraco' }, `${plural(antigas, 'venda de antes não diz como foi paga', 'vendas de antes não dizem como foram pagas')}.`) : null], () => 'Vendas aprovadas em cada forma de pagamento.'],
   evolucao: ['Faturamento e Gasto', 4, ({ d, doGrafico }, n) => [evolucao(d.serie, est.de, n), doGrafico ? el('p', { class: 'nota fraco' }, doGrafico) : null], (x) => (x.d.serie.por === 'hora' ? 'Valores somados ao longo do dia.' : null)],
@@ -131,7 +132,6 @@ export async function telaResumo() {
   const cega = semNoticia(d.vendas) && !r.pedidos;
   const pagas = Object.fromEntries(r.metodos.map((m) => [m.metodo, m]));
   const outros = r.metodos.filter((m) => !['pix', 'cartao', 'boleto'].includes(m.metodo)).reduce((s, m) => s + m.pagas, 0);
-  const nosso = !escolhidos().length && (r.script.visita || r.script.ic) ? ` Pelo nosso script foram ${plural(r.script.visita ?? 0, 'visitante', 'visitantes')} e ${plural(r.script.ic ?? 0, 'pessoa', 'pessoas')} no checkout.` : '';
   const antigas = r.importadas?.vendas ?? 0;
   const custo = [r.imposto ? 'o gasto com anúncios e o imposto' : 'o gasto com anúncios', r.despesas ? ' e as despesas' : ''].join('');
   const { por } = d.serie;
@@ -142,7 +142,7 @@ export async function telaResumo() {
   for (const p of mudos) p.receita = null;
   if (por !== 'hora') for (const p of d.serie.pontos) if (!p.pedidos && foraDoAlcance(d.vendas, p.ponto)) p.receita = null;
   const doGrafico = horas ? 'As vendas importadas não dizem a hora: aqui aparece só o gasto.' : mudos.length ? `De ${diaCurto(mudos[0].ponto)} a ${diaCurto(mudos.at(-1).ponto)} as vendas só existem somadas: entram no total, mas não dia a dia.` : null;
-  const x = { d, r, cega, pagas, outros, nosso, antigas, custo, doGrafico, rel: Object.fromEntries(precisa.map((por, i) => [por, relatorios[i]])) };
+  const x = { d, r, cega, pagas, outros, antigas, custo, doGrafico, rel: Object.fromEntries(precisa.map((por, i) => [por, relatorios[i]])) };
   // Tela grande edita no próprio lugar. Nas menores, uma janela com a lista para arrastar.
   const abrirEdicao = () => {
     const ids = Object.keys(BLOCOS);

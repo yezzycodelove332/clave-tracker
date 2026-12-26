@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { agir } from '../src/agir.js';
 import { linhas, rodar, uma } from '../src/banco.js';
 import { consultar, conversor, falhou, puxarCotacao, puxarGasto, puxarMeses, puxarObjetos, todas } from '../src/meta.js';
 import { inicioDiario, limpeza, pendentes, rodada } from '../src/tarefas.js';
@@ -118,6 +119,47 @@ test('anúncio novo gastando sem nome adianta a leitura dos nomes', async () => 
   await conta(db, '1', 'C', { historico_dia: '2026-01-01', meses_em: 1, objetos_em: AGORA - 12 * 60e3, hora_em: AGORA, passado_em: AGORA });
   await rodada(env(db, async () => resposta({ data: [gastoDe('novo', '1')] })), { agora: AGORA });
   assert.deepEqual((await pendentes(db, AGORA)).map((t) => t.tipo), ['objetos']);
+});
+
+test('trocar de tela lê quase na hora, e trocar várias vezes seguidas não repete a leitura', async () => {
+  const db = await novo();
+  await conta(db, '1', 'C', { historico_dia: '2026-01-01', meses_em: 1, gasto_em: AGORA, hora_em: AGORA, objetos_em: AGORA, passado_em: AGORA });
+  const trocar = async (min, tipo, extra = { naTroca: true }) => (await rodada(env(db, mundo()), { agora: AGORA + min * 60e3, conta: '1', tipo, ...extra })).feitas;
+  for (const [tipo, folga] of [['gasto', 1], ['objetos', 2], ['hora', 5]]) assert.deepEqual([await trocar(folga - 0.1, tipo), await trocar(folga, tipo), await trocar(folga + 0.5, tipo)], [0, 1, 0], tipo);
+  assert.equal(await trocar(4, 'gasto', {}), 0, 'a rotina de sempre segue no prazo dela');
+});
+
+// Uma conta com uma campanha rodando. "noMeio" acontece com a resposta da Meta a caminho: antes da lista chegar, ou só no fim, ao ler o nome da conta.
+async function comCampanha() {
+  const db = await novo();
+  await rodar(db, "INSERT INTO ajustes (chave, valor) VALUES ('acoes', '1')");
+  await conta(db, '1', 'C', { historico_dia: '2026-01-01', meses_em: 1, gasto_em: AGORA, hora_em: AGORA, passado_em: AGORA, objetos_em: AGORA - 40 * 60e3 });
+  await objeto(db, '880001', 'campanha', '1', 'bor', { ligado: 1, situacao: 'ACTIVE', orcamento: 5000 });
+  const pausar = (agora) => agir(env(db, async (url, op) => resposta(op?.method === 'POST' ? { success: true } : { status: 'PAUSED', effective_status: 'PAUSED' })), { id: '880001', tipo: 'pausar' }, agora);
+  const ler = (agora, status, { naLista, noFim } = {}) => rodada(env(db, async (url) => {
+    if (/act_1\?/.test(url)) { await noFim?.(); return resposta({ account_id: '1', name: 'Conta', currency: 'BRL', account_status: 1 }); }
+    if (!url.includes('/campaigns')) return resposta({ data: [] });
+    await naLista?.();
+    return resposta({ data: [{ id: '880001', name: 'bor', status, effective_status: status, daily_budget: '5000' }] });
+  }), { agora, conta: '1', tipo: 'objetos' });
+  const ligado = async () => (await uma(db, "SELECT ligado FROM objetos WHERE id = '880001'")).ligado;
+  const falta = async (agora) => (await pendentes(db, agora)).map((t) => t.tipo).includes('objetos');
+  return { db, pausar, ler, ligado, falta };
+}
+test('pausou enquanto a lista da Meta vinha: a lista velha não religa na tela, e a conta é lida de novo', async () => {
+  const c = await comCampanha();
+  assert.equal((await c.ler(AGORA, 'ACTIVE', { naLista: () => c.pausar(AGORA + 500) })).erro, null);
+  assert.deepEqual([await c.ligado(), await c.falta(AGORA + 1000)], [0, true]);
+  // De novo, com a marca da primeira pausa ainda lá: a segunda mudança também conta.
+  await c.ler(AGORA + 60e3, 'ACTIVE', { naLista: () => c.pausar(AGORA + 60e3) });
+  assert.deepEqual([await c.ligado(), await c.falta(AGORA + 61e3)], [0, true]);
+  await c.ler(AGORA + 120e3, 'PAUSED');
+  assert.deepEqual([await c.ligado(), await c.falta(AGORA + 121e3)], [0, false], 'a leitura seguinte vale, e o pedido acaba');
+});
+test('pausou com a leitura já terminando: a mudança fica, e a conta ainda é lida de novo', async () => {
+  const c = await comCampanha();
+  await c.ler(AGORA, 'ACTIVE', { noFim: () => c.pausar(AGORA + 900) });
+  assert.deepEqual([await c.ligado(), await c.falta(AGORA + 1000)], [0, true]);
 });
 
 test('leitura dos nomes: campanha nova já entra na dashboard, e a conta nova arruma também as vendas antigas', async () => {

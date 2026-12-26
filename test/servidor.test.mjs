@@ -7,31 +7,36 @@ import { ligar } from '../local.mjs';
 import config from '../src/rotas-config.js';
 import painel from '../src/rotas-painel.js';
 import { linhas, rodar, uma } from '../src/banco.js';
-import { AGORA, ambiente, antiga, CELULAR, conta, contar, gastar, HOJE, objeto, TOKEN, UTMS, wiven } from './apoio.mjs';
+import { AGORA, ambiente, antiga, CELULAR, codigoDe, conta, contar, gastar, HOJE, objeto, TOKEN, UTMS, wiven } from './apoio.mjs';
 
 const evento = (extra = {}) => ({ id: 'evento-0001', v: 'visitante-01', t: 'ic', p: '/', o: 'OFERTA1', b: 'Adquirir', m: 1,
   u: { utm_source: 'FB', utm_campaign: 'c|120000000000000001', utm_medium: 'j|120000000000000002', utm_content: 'a|120000000000000003' }, ...extra });
 const paga = (extra = {}, t = {}) => wiven('TRANSACTION_PAID', { trackProps: UTMS, ...extra }, { status: 'COMPLETED', ...t });
 
-test('visita: só entra de site liberado, uma vez, e robô não conta', async () => {
+test('visita: só entra com um código nosso, uma vez, e robô não conta', async () => {
   const a = await ambiente();
+  const c = await codigoDe(a.db);
   const mandar = (corpo, cabecalhos = {}) => a.pedir('POST', '/e', { corpo, cabecalhos: { origin: 'https://loja.test', 'user-agent': CELULAR, ...cabecalhos } });
-  assert.equal((await mandar(evento())).status, 403, 'site ainda não liberado');
-  await a.mandar('sites', { site: 'https://Loja.test/pagina?x=1' });
-  assert.equal((await mandar(evento())).status, 204);
-  assert.equal((await mandar(evento())).status, 204);
+  for (const ruim of [undefined, 'codigo-de-outro', "' OR 1=1", '', 7, [c], c.toUpperCase() + 'A']) assert.equal((await mandar(evento({ c: ruim }))).status, 403, String(ruim));
+  assert.equal(await contar(a.db, 'eventos'), 0);
+  assert.deepEqual((await a.pegar('pagina')).sites, [], 'endereço de fora também não entra na lista');
+  assert.equal((await mandar(evento({ c }))).status, 204, 'não precisa liberar nada antes');
+  assert.equal((await mandar(evento({ c }))).status, 204);
+  assert.deepEqual((await a.pegar('pagina')).sites, [{ site: 'loja.test', dash_id: null }], 'a página entra sozinha, uma vez');
   assert.equal((await mandar(evento({ id: 'evento-0002' }), { origin: 'https://outro.test' })).status, 403);
   assert.equal((await mandar(evento({ id: 'evento-0003' }), { origin: 'https://loja.test.golpe.com' })).status, 403);
-  assert.equal((await mandar(evento({ id: 'evento-0004' }), { 'user-agent': 'facebookexternalhit/1.1' })).status, 204);
+  for (const origin of ['null', '', 'nada']) assert.equal((await mandar(evento({ id: 'evento-0009', c }), { origin })).status, 403, 'pedido sem endereço: ' + origin);
+  for (const origin of ['http://localhost:3000', 'http://127.0.0.1:5500', 'http://192.168.0.7', 'http://[::1]:80']) assert.equal((await mandar(evento({ id: 'evento-0008', c }), { origin })).status, 403, 'página aberta no computador de quem a monta: ' + origin);
+  assert.equal((await mandar(evento({ id: 'evento-0004', c }), { 'user-agent': 'facebookexternalhit/1.1' })).status, 204);
   assert.equal((await a.pedir('GET', '/e')).status, 405);
-  for (const ruim of [evento({ t: 'compra' }), evento({ id: 'x' }), evento({ v: '<b>' }), 'texto solto', '[]', 'null']) assert.equal((await mandar(ruim)).status, 400);
+  for (const ruim of [evento({ t: 'compra' }), evento({ id: 'x' }), evento({ v: '<b>' }), evento({ id: ['evento-0001'] }), evento({ v: { a: 1 } }), evento({ t: ['ic'] }), 'texto solto', '[]', 'null']) assert.equal((await mandar(ruim)).status, 400);
   assert.equal((await mandar(evento({ id: 'evento-0005', p: 'x'.repeat(7000) }))).status, 413);
   const guardados = await linhas(a.db, 'SELECT * FROM eventos');
   assert.equal(guardados.length, 1);
   assert.deepEqual([guardados[0].anuncio_id, guardados[0].oferta, guardados[0].fonte, guardados[0].aparelho], ['120000000000000003', 'OFERTA1', 'FB', 'celular']);
   assert.equal(await contar(a.db, 'visitantes'), 0, 'sem pixel ligado, nada sobre o aparelho é guardado');
-  await a.mandar('sites', { site: 'loja.test', remover: true });
-  assert.equal((await mandar(evento({ id: 'evento-0006' }))).status, 403);
+  assert.equal((await mandar(evento({ id: 'evento-0006' }))).status, 204, 'depois de vista uma vez, a página é reconhecida até sem o código');
+  assert.equal(await contar(a.db, 'eventos'), 2);
 });
 
 test('webhook: chave certa registra, chave errada nem existe, desligado não grava', async () => {
@@ -151,6 +156,33 @@ test('aviso de venda: nome da dashboard no título, o que o cliente pagou embaix
   assert.deepEqual(await vender(), ['Venda aprovada! | Bordado', 'Valor: R$ 29,90']);
   await a.mandar('notificacoes', { paga: true, valor: 'liquido', produto: true, dashboard: false });
   assert.deepEqual(await vender(), ['Venda aprovada!', 'Valor: R$ 27,35\nProduto A']);
+});
+
+test('você escolhe de quais dashboards vem aviso: a marcada chega com o nome dela, o resto com o da Geral, e uma vez só', async () => {
+  const a = await ambiente();
+  const w = await a.webhook('wiven');
+  await a.mandar('dashboards', { id: 'geral', nome: '@tudo' });
+  for (const [nome, palavra] of [['Bordado', 'Bordado'], ['Croche', 'Croche']]) await a.mandar('dashboards', { nome, contas: [palavra], palavras: [palavra] });
+  let n = 0;
+  const avisos = async (dashboards) => {
+    const { preferencias } = await a.mandar('notificacoes', { paga: true, valor: 'bruto', dashboard: true, dashboards }).then(() => a.pegar('notificacoes'));
+    const chegaram = [];
+    for (const produto of ['Bordado', 'Croche', 'Avulso']) {
+      const antes = await contar(a.db, 'notificacoes');
+      await a.pedir('POST', w.caminho, { corpo: wiven('TRANSACTION_PAID', { offerCode: 'o-' + produto, client: { name: 'Pessoa ' + n, email: `p${n}@loja.com.br` }, orderItems: [{ price: 29.9, product: { id: 'p-' + produto, name: produto } }] }, { id: 'q' + ++n }), agora: AGORA + n });
+      const quantos = await contar(a.db, 'notificacoes') - antes;
+      assert.ok(quantos < 2, 'uma venda nunca avisa duas vezes');
+      chegaram.push(quantos ? (await a.pegar('notificacoes/ultima')).titulo.split(' | ')[1] : null);
+    }
+    return [preferencias.dashboards, chegaram];
+  };
+  assert.deepEqual(await avisos(null), [null, ['Bordado', 'Croche', '@tudo']], 'sem escolher nada, avisa todas');
+  assert.deepEqual(await avisos(['geral']), [['geral'], ['@tudo', '@tudo', '@tudo']], 'só a Geral: toda venda chega com o nome dela');
+  assert.deepEqual(await avisos(['croche']), [['croche'], [null, 'Croche', null]], 'só uma: as outras ficam quietas');
+  assert.deepEqual(await avisos(['geral', 'bordado']), [['geral', 'bordado'], ['Bordado', '@tudo', '@tudo']]);
+  assert.deepEqual(await avisos([]), [[], [null, null, null]]);
+  assert.deepEqual((await avisos('geral'))[0], null, 'coisa que não é lista vale como todas');
+  assert.equal(await contar(a.db, 'vendas'), n, 'sem aviso, a venda entra igual');
 });
 
 test('botão de testar do checkout: chega no celular, toca o som e não entra em número nenhum', async () => {
@@ -397,6 +429,24 @@ test('contas: busca, liga e atualiza sem nunca devolver o token', async () => {
   for (const r2 of Object.keys({ ...painel, ...config }).filter((x) => x.startsWith('GET '))) assert.ok(!(await (await a.get(r2.slice(4))).text()).includes(TOKEN), r2);
 });
 
+test('botão Atualizar: cada pedido lê só a conta e o assunto pedidos', async () => {
+  const lidas = [];
+  const a = await ambiente({ BUSCAR: async (url) => { lidas.push(new URL(url).pathname.split('/').slice(2).join('/')); return { ok: true, status: 200, json: async () => ({ data: [] }) }; } });
+  await conta(a.db, '1'); await conta(a.db, '2');
+  const r = await Promise.all(['1', '2'].map((c) => a.mandar('atualizar', { desde: AGORA, conta: c, tipo: 'gasto' })));
+  assert.deepEqual([r.map((x) => [x.feitas, x.faltam]), lidas.sort()], [[[1, 0], [1, 0]], ['act_1/insights', 'act_2/insights']]);
+  assert.deepEqual(await a.mandar('atualizar', { desde: AGORA, conta: '1', tipo: 'gasto' }), { feitas: 0, faltam: 0, erro: null }, 'já está lido');
+  const clicar = async (seg, tipo) => (await a.mandar('atualizar', { desde: AGORA + seg * 1000, conta: '2', tipo }, { agora: AGORA + seg * 1000 })).feitas;
+  assert.deepEqual([await clicar(5, 'gasto'), await clicar(14, 'gasto'), await clicar(16, 'gasto'), await clicar(20, 'gasto')], [0, 0, 1, 0], 'cliques seguidos não gastam o que a Meta deixa consultar');
+  await rodar(a.db, "UPDATE contas SET objetos_em = ?, hora_em = ? WHERE id = '2'", AGORA, AGORA);
+  assert.deepEqual([await clicar(50, 'objetos'), await clicar(50, 'hora'), await clicar(61, 'objetos'), await clicar(61, 'hora')], [0, 0, 1, 1]);
+  await rodar(a.db, "UPDATE contas SET objetos_em = -objetos_em WHERE id = '2'");
+  assert.equal(await clicar(62, 'objetos'), 1, 'quem acabou de pausar ou ligar é relido na hora');
+  // Quem só trocou de tela não pede para ler tudo de novo: o servidor decide pelo tempo que passou.
+  const depois = async (seg, extra) => (await a.mandar('atualizar', { conta: '1', tipo: 'gasto', ...extra }, { agora: AGORA + seg * 1000 })).feitas;
+  assert.deepEqual([await depois(50, { naTroca: true }), await depois(70, {}), await depois(70, { naTroca: 'sim' }), await depois(70, { naTroca: true })], [0, 0, 0, 1]);
+});
+
 test('perfil extra: o acesso fica cifrado e só ele lê as contas dele', async () => {
   const outro = 'EAA' + 'x'.repeat(60);
   const quem = [];
@@ -563,9 +613,15 @@ test('filtros escolhidos na tela chegam até a conta', async () => {
   const a = await ambiente();
   const w = await a.webhook('wiven');
   await a.pedir('POST', w.caminho, { corpo: paga() });
-  await a.pedir('POST', w.caminho, { corpo: paga({ trackProps: {}, orderItems: [{ price: 10, product: { id: 'q', name: 'Outro & Cia' } }] }, { id: 'tx2' }) });
+  await a.pedir('POST', w.caminho, { corpo: paga({ trackProps: {}, client: { name: 'Outra', email: 'outra@loja.com.br' }, orderItems: [{ price: 10, product: { id: 'q', name: 'Outro & Cia' } }] }, { id: 'tx2' }) });
   const vendas = async (f) => (await a.pegar('painel?de=2026-12-24&' + new URLSearchParams(f))).resumo.vendas;
   assert.deepEqual([await vendas({}), await vendas({ produto: 'Outro & Cia' }), await vendas({ fonte: 'FB' }), await vendas({ fonte: 'sem' }), await vendas({ plataforma: 'x' }), await vendas({ conta: '9' })], [2, 1, 1, 1, 0, 0]);
+  // Uma conta ou várias de uma vez.
+  await conta(a.db, '1'); await conta(a.db, '2'); await conta(a.db, '3');
+  await objeto(a.db, '120000000000000001', 'campanha', '1', 'A'); await objeto(a.db, '880002', 'campanha', '2', 'B');
+  await gastar(a.db, '2026-12-24', 'ad1', '120000000000000001', '1', 500); await gastar(a.db, '2026-12-24', 'ad2', '880002', '2', 300); await gastar(a.db, '2026-12-24', 'ad3', '880003', '3', 100);
+  const de = async (c) => { const { resumo: r } = await a.pegar('painel?de=2026-12-24&conta=' + c); return [r.vendas, r.gasto, (await a.pegar('tabela?nivel=conta&de=2026-12-24&conta=' + c)).linhas.length, (await a.pegar('vendas?de=2026-12-24&conta=' + c)).total]; };
+  assert.deepEqual([await de('1'), await de('2'), await de('1,2'), await de('1,2,3')], [[1, 500, 1, 1], [0, 300, 1, 0], [1, 800, 2, 1], [1, 900, 3, 1]]);
   assert.equal((await a.pegar('vendas?de=2026-12-24&fonte=sem')).itens[0].id, 'wiven:tx2');
   const o = await a.pegar('opcoes');
   assert.deepEqual([o.fontes, o.sem_fonte, o.produtos], [['FB'], true, ['Outro & Cia', 'Produto A']]);

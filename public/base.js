@@ -85,7 +85,10 @@ export const lembrar = { ler: (k) => { try { return localStorage.getItem(k); } c
 export const sessao = { sair: () => {} };
 export async function api(caminho, dados) {
   const opcoes = dados === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(dados) };
-  const r = await fetch('/api/' + caminho, opcoes).catch(() => { throw new Error('Sem conexão com a Clave Tracker.'); });
+  // O primeiro "inicio" saiu antes de o programa carregar (intro.js). Vale uma vez.
+  const adiantado = caminho === 'inicio' ? await window.cedo : null;
+  window.cedo = null;
+  const r = adiantado ?? await fetch('/api/' + caminho, opcoes).catch(() => { throw new Error('Sem conexão com a Clave Tracker.'); });
   const c = await r.json().catch(() => ({}));
   if (r.status === 401 && caminho !== 'entrar') { sessao.sair(); throw new Error('entrar'); }
   if (!r.ok) throw new Error(c.erro ?? 'O servidor não respondeu.');
@@ -168,11 +171,11 @@ export function chavinha(ligada, nome, mudar, { desligada = false } = {}) {
     ev.stopPropagation();
     const novo = b.getAttribute('aria-checked') !== 'true';
     b.setAttribute('aria-checked', String(novo));
-    b.disabled = true;
+    b.disabled = true; b.setAttribute('aria-busy', 'true'); // enquanto a Meta não responde, a tela não se redesenha por baixo
     let certo = true;
     try { certo = (await mudar(novo)) !== false; } catch (e) { certo = false; if (e.message !== 'entrar') recado(e.message, true); }
     if (!certo) b.setAttribute('aria-checked', String(!novo));
-    b.disabled = false;
+    b.disabled = false; b.removeAttribute('aria-busy');
   });
   return b;
 }
@@ -195,6 +198,8 @@ export function pilulas(nome, lista, atual, mudar) {
 }
 export const campo = (nome, entrada, ajuda) => el('label', { class: 'campo' }, el('span', {}, nome), entrada, ajuda ? el('small', { class: 'fraco' }, ajuda) : null);
 export const escolha = (lista, atual, props = {}) => { const s = el('select', props, lista.map(([v, t]) => el('option', { value: v }, t))); s.value = atual ?? lista[0]?.[0] ?? ''; return s; };
+// Linha de uma lista de conferência: true é certo, false é errado e null é espera.
+export const conferido = (certo, texto, ajuda) => el('li', { class: certo ? 'certo' : certo === null ? 'espera' : 'errado' }, icone(certo ? 'certo' : certo === null ? 'mais' : 'fechar'), el('span', {}, texto, ajuda ? el('small', { class: 'fraco' }, ajuda) : null));
 export const marcar = (nome, ligado, mudar) => el('label', { class: 'marcar' }, el('input', { type: 'checkbox', checked: Boolean(ligado), onchange: (ev) => mudar?.(ev.target.checked) }), nome);
 // Número que diminui sozinho quando não cabe no cartão. --n: quantas letras ele tem.
 export function cabe(valor) {

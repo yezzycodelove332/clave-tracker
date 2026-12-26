@@ -29,6 +29,7 @@ Cada venda entra em uma dashboard nesta ordem: a do webhook por onde chegou, a d
 - **Marcar em Campanhas:** clique na linha. A aba mostra quantas estão marcadas, e o × ali desmarca. Com uma campanha marcada, a aba Anúncios mostra só os dela, e o botão roxo abre no Gerenciador da Meta.
 - **Setinha ao lado de Pausar:** comparar as marcadas no gráfico, mudar o orçamento de várias, fixar no alto, mostrar só as marcadas e copiar os IDs.
 - **Colunas:** o botão dos dois risquinhos, em Campanhas e em Relatórios, abre a lista. Marque as que quer e arraste para mudar a ordem.
+- **Atualizar:** o painel busca números novos sozinho quando você abre ou troca de tela. Para pedir na hora, clique em Atualizar ou toque no botão da tela em que você já está.
 - **Mais espaço para a lista:** a seta no alto de Campanhas esconde os filtros.
 
 ## Como as contas são feitas
@@ -36,12 +37,16 @@ Cada venda entra em uma dashboard nesta ordem: a do webhook por onde chegou, a d
 - **Líquido** é o que o checkout diz que você recebe, menos o imposto, as taxas e o custo do produto que você cadastrou.
 - **Custo do anúncio** é o gasto mais o imposto da conta de anúncio.
 - **Lucro** = líquido − custo do anúncio − despesas. **ROAS** = líquido ÷ custo do anúncio. **CPA** = custo do anúncio ÷ vendas aprovadas.
+- **Visita** é um clique no anúncio que abriu a sua página, e **IC** é uma pessoa que foi ao checkout, contados pelo script da página. Os números da Meta ficam nas colunas "Visitas pela Meta" e "IC pela Meta", e são os usados nos dias em que a página ainda não tinha o script.
+- **Gancho** é quem viu 3 segundos do vídeo entre as vezes que ele apareceu. **Conversão de body** = vendas ÷ quem viu 75% do vídeo.
 - A venda conta no dia em que o pedido foi feito, no horário de Brasília. Pix gerado e não pago fica em pendentes.
 - Dólar vira real pela cotação oficial do dia. Outro rastreador pode usar outra cotação e dar alguns centavos de diferença.
 
 ## Avisos no celular
 
 - O aviso diz "Venda aprovada!", o nome da dashboard e o valor. Em Notificações você escolhe entre o que o cliente pagou e o que você recebe, e se quer também o produto e a campanha.
+- **De quais dashboards:** marque as que avisam. A venda de uma dashboard marcada chega com o nome dela; as outras chegam com o nome da Geral, se ela estiver marcada. Só com a Geral marcada, toda venda chega com o nome dela.
+- No iPhone aparece "from Clave Tracker" no aviso. Quem escreve é o iPhone, e não há como tirar.
 - O som toca a cada venda aprovada com o painel aberto. Com ele fechado, toca o som de aviso do próprio celular. No silencioso, o iPhone não toca.
 - **Mandar um teste**, na mesma tela, avisa e toca igual a uma venda, e não entra nos números.
 
@@ -58,5 +63,5 @@ O acesso dura uns 60 dias. Uma semana antes de vencer, o painel avisa: clique em
 
 1. Crie a dashboard, com as contas e a palavra das campanhas.
 2. Em Integrações, crie o webhook do checkout ou use o que já existe na Geral.
-3. Em UTMs, pegue o código dos anúncios e o script da página, e libere o site.
+3. Em UTMs, pegue o código dos anúncios e o script da página. A página precisa só do script, do link do checkout no botão e de nenhum pixel colado.
 4. Confira na aba Testes.

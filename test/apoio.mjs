@@ -25,9 +25,13 @@ export const wiven = (event, extra = {}, transacao = {}) => ({
 });
 export const ler = (corpo, plataforma = 'wiven', opcoes = {}) => lerAviso(plataforma, corpo, AGORA, opcoes)[0];
 export async function chegar(db, corpo, { plataforma = 'wiven', agora = AGORA, webhook = null } = {}) {
-  const { venda } = lerAviso(plataforma, corpo, agora)[0];
-  return registrarVenda(db, venda, agora, { plataforma, webhook });
+  const { venda, contato } = lerAviso(plataforma, corpo, agora)[0];
+  return registrarVenda(db, venda, agora, { plataforma, webhook, contato });
 }
+// O código que vai no script da página: o de uma dashboard ou, sem dizer qual, o da Geral.
+export const codigoDe = async (db, dash) => (dash ? (await uma(db, 'SELECT codigo FROM dashboards WHERE id = ?', dash)).codigo : (await uma(db, "SELECT valor FROM ajustes WHERE chave = 'codigo_geral'")).valor);
+// Páginas postas antes de existir código: só o endereço diz de quem elas são.
+export const paginasAntigas = (db, ...sites) => rodar(db, "INSERT INTO ajustes (chave, valor) VALUES ('sites', ?) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor", JSON.stringify(sites.map(([site, dash_id = null]) => ({ site, dash_id }))));
 export const conta = (db, id, nome = 'Conta ' + id, extra = {}) => {
   const c = { id, nome, ativa: 1, ...extra };
   return rodar(db, `INSERT INTO contas (${Object.keys(c).join(', ')}) VALUES (${Object.keys(c).map(() => '?').join(', ')})`, ...Object.values(c));
@@ -53,6 +57,8 @@ export function contarIdas(env) {
   env.DB = { ...real, prepare: (sql) => olhar(real.prepare(sql)), batch: (l) => { n++; return real.batch(l); } };
   return async (fazer) => { n = 0; await fazer(); return n; };
 }
+// O banco como era antes de cada visita dizer de qual clique veio.
+export const semClique = async (db) => { for (const c of ['DROP INDEX eventos_dia', 'ALTER TABLE eventos DROP COLUMN clique', 'CREATE INDEX eventos_dia ON eventos (dia, tipo, campanha_id, conjunto_id, anuncio_id, visitante)']) await rodar(db, c); };
 export const contar = async (db, tabela, onde = '1') => (await uma(db, `SELECT COUNT(*) AS n FROM ${tabela} WHERE ${onde}`)).n;
 
 export async function ambiente(extra = {}) {

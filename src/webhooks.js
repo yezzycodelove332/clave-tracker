@@ -87,7 +87,7 @@ async function guardar(db, w, leituras, corpo, agora, topico, anotar = () => [])
   // No formato de pedidos, quem manda diz o nome do próprio checkout.
   const dita = w.plataforma === 'api' ? normal(corpo?.platform).slice(0, 40) : '';
   const [feitas, notas] = [[], anotar(linha)];
-  for (const x of vendas) feitas.push({ ...await registrarVenda(db, x.venda, agora, { plataforma: dita || w.plataforma, prefixo: prefixoDa(w), webhook: w.id, junto: x === vendas.at(-1) ? notas : [] }), contato: x.contato, duvidas: x.duvidas });
+  for (const x of vendas) feitas.push({ ...await registrarVenda(db, x.venda, agora, { plataforma: dita || w.plataforma, prefixo: prefixoDa(w), webhook: w.id, contato: x.contato, junto: x === vendas.at(-1) ? notas : [] }), contato: x.contato, duvidas: x.duvidas });
   if (!vendas.length && notas.length) await juntas(db, notas);
   return { feitas, linha };
 }

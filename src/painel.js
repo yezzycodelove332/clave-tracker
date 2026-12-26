@@ -4,6 +4,7 @@ import { despesasDe } from './dinheiro.js';
 import { cambios } from './meta.js';
 import { mesDe, mesesInteiros, quantosDias, somaDias, somaMeses } from './tempo.js';
 import { motivo } from './utm.js';
+import { DIVIDIDA } from './vendas.js';
 
 const dividir = (a, b) => (b > 0 ? a / b : null);
 
@@ -22,7 +23,7 @@ export function derivar(l) {
     cpc: dividir(l.gasto, l.cliques),
     cpm: dividir(l.gasto * 1000, l.impressoes),
     ctr: dividir(l.cliques, l.impressoes),
-    conexao: dividir(l.visitas, l.cliques),
+    conexao: dividir(l.visitas, Math.max(l.cliques, l.visitas)), // a página conta na hora, e a Meta solta o clique uns 15 minutos depois
     visita_ic: dividir(l.ic, l.visitas),
     ic_venda: dividir(l.vendas, l.ic),
     visita_venda: dividir(l.vendas, l.visitas),
@@ -31,7 +32,9 @@ export function derivar(l) {
     corpo: dividir(l.vendas, l.video_75),
   };
 }
-const NUMEROS = ['gasto', 'imposto', 'impressoes', 'cliques', 'visitas', 'ic', 'video_3s', 'video_75', 'vendas', 'pedidos', 'receita', 'pendentes'];
+const DA_META = ['gasto', 'impressoes', 'cliques', 'video_3s', 'video_75', 'visitas_meta', 'ic_meta'];
+const MEDIDAS = [...DA_META, 'visitas', 'ic', 'da_pagina'];
+const NUMEROS = [...MEDIDAS, 'imposto', 'vendas', 'pedidos', 'receita', 'pendentes'];
 const zerar = (l, semImposto) => {
   const s = { ...l };
   for (const n of NUMEROS) s[n] = Number(s[n] ?? 0);
@@ -49,17 +52,36 @@ const daDash = (p, dash, coluna) => dash && (dash === 'sem' ? `NOT EXISTS (SELEC
   : `${coluna} IN (SELECT id FROM objetos WHERE dash_id = ${p(dash)})`);
 
 // O gasto vem só da Meta: ele se divide por conta e campanha, mas não por produto nem por plataforma.
-const doAnuncio = (p, f, a) => juntar(f.conta && `${a}.conta_id = ${p(f.conta)}`, igual(p, `${a}.campanha_id`, f.campanha),
+const doAnuncio = (p, f, a) => juntar(igual(p, `${a}.conta_id`, f.conta), igual(p, `${a}.campanha_id`, f.campanha),
   f.fonte && f.fonte !== 'FB' && '0', daDash(p, f.dash, a + '.campanha_id'));
 
+// O que o nosso código contou na página: v é cada clique no anúncio que abriu a página; i, cada pessoa que foi ao checkout, uma vez por dia e anúncio.
+// O dia que já fechou sai do total guardado; os outros, visita por visita.
+const naPagina = (de, ate) => `SELECT dia, campanha_id, NULLIF(conjunto_id, '') AS conjunto_id, NULLIF(anuncio_id, '') AS anuncio_id, IIF(tipo = 'clique', pessoas, 0) AS v, IIF(tipo = 'ic', pessoas, 0) AS i
+    FROM pagina_dia WHERE dia BETWEEN ${de} AND ${ate} AND tipo IN ('clique', 'ic') AND campanha_id <> ''
+  UNION ALL SELECT dia, campanha_id, conjunto_id, anuncio_id, COUNT(clique), COUNT(DISTINCT IIF(tipo = 'ic', visitante, NULL)) FROM eventos
+    WHERE dia >= MAX(${de}, COALESCE((SELECT valor FROM ajustes WHERE chave = 'pagina_aberta'), '')) AND dia <= ${ate} AND campanha_id IS NOT NULL GROUP BY 1, 2, 3, 4`;
+const COM_PAGINA = "COALESCE((SELECT MIN(dia) FROM (SELECT MIN(dia) AS dia FROM pagina_dia UNION ALL SELECT MIN(dia) FROM eventos)), '9999')";
+
 // Dia a dia e, no período longo, o total dos meses antigos que cabem inteiros nele.
-const MEDIDAS = ['gasto', 'impressoes', 'cliques', 'visitas', 'ic', 'video_3s', 'video_75'];
+// Visita e IC são os da página, que chegam na hora. A Meta demora, e só conta quem ela consegue ligar ao anúncio: o número dela fica em _meta.
+// A escolha é por campanha e por dia. Se a Meta viu mais que o dobro, o nosso código não estava na página o dia todo, e vale o dela. O + 2 é para dia de pouca gente não ficar mudando de lado.
 function anuncios(p, de, ate, f) {
-  const dias = `SELECT a.dia, a.conta_id, a.campanha_id, a.conjunto_id, a.anuncio_id, ${MEDIDAS.map((m) => 'a.' + m).join(', ')} FROM anuncio_dia a
-    WHERE a.dia BETWEEN ${p(de)} AND ${p(ate)}${doAnuncio(p, f, 'a')}${juntar(igual(p, 'a.conjunto_id', f.conjunto), igual(p, 'a.anuncio_id', f.anuncio))}`;
+  const [inicio, fim] = [p(de), p(ate)];
+  const quem = (t) => ['dia', 'conta_id', 'campanha_id', 'conjunto_id', 'anuncio_id'].map((c) => t + c).join(', ');
+  const colunas = `${quem('a.')}, a.gasto, a.impressoes, a.cliques, a.video_3s, a.video_75, a.visitas AS visitas_meta, a.ic AS ic_meta`;
+  const lidos = `FROM anuncio_dia a WHERE a.dia BETWEEN ${inicio} AND ${fim}${doAnuncio(p, f, 'a')}`;
+  const doItem = juntar(igual(p, 'conjunto_id', f.conjunto), igual(p, 'anuncio_id', f.anuncio));
+  const vence = (nosso, dela) => `SUM(${nosso}) OVER w * 2 + 2 >= SUM(${dela}) OVER w`;
+  const dias = `SELECT ${quem('')}, ${DA_META.join(', ')}, IIF(nosso, v, visitas_meta) AS visitas, IIF(nosso AND nosso_ic, i, ic_meta) AS ic, IIF(nosso, v + i, 0) AS da_pagina
+    FROM (SELECT *, SUM(v + i) OVER w > 0 AND ${vence('v', 'visitas_meta')} AS nosso, ${vence('i', 'ic_meta')} AS nosso_ic
+      FROM (SELECT ${colunas}, 0 AS v, 0 AS i ${lidos} AND a.dia >= ${COM_PAGINA}
+        UNION ALL SELECT ${quem('e.')}, 0, 0, 0, 0, 0, 0, 0, e.v, e.i FROM (SELECT n.*, o.conta_id FROM (${naPagina(inicio, fim)}) n JOIN objetos o ON o.id = n.campanha_id) e WHERE 1${doAnuncio(p, f, 'e')})
+      WINDOW w AS (PARTITION BY dia, campanha_id)) WHERE 1${doItem}
+    UNION ALL SELECT ${colunas}, a.visitas, a.ic, 0 ${lidos} AND a.dia < ${COM_PAGINA}${doItem}`;
   const meses = mesesInteiros(de, ate);
   if (!meses || f.conjunto || f.anuncio) return dias;
-  return `${dias} UNION ALL SELECT m.mes || '-01', m.conta_id, m.campanha_id, NULL, NULL, m.gasto, m.impressoes, m.cliques, m.visitas, m.ic, 0, 0
+  return `${dias} UNION ALL SELECT m.mes || '-01', m.conta_id, m.campanha_id, NULL, NULL, m.gasto, m.impressoes, m.cliques, 0, 0, m.visitas, m.ic, m.visitas, m.ic, 0
     FROM campanha_mes m LEFT JOIN contas k ON k.id = m.conta_id
     WHERE m.mes BETWEEN ${p(meses[0])} AND ${p(meses[1])} AND m.mes < substr(COALESCE(k.historico_dia, '9999-12-31'), 1, 7)${doAnuncio(p, f, 'm')}`;
 }
@@ -70,7 +92,7 @@ const COM_CONTA = 'LEFT JOIN contas c ON c.id = g.conta_id';
 export const RECEITA = '(v.liquido - v.imposto - v.taxas - v.custo)';
 function doVenda(p, f, v = 'v') {
   const objeto = `COALESCE(${v}.campanha_id, ${v}.conjunto_id, ${v}.anuncio_id)`;
-  return juntar(`${v}.fora = 0`, f.conta && `EXISTS (SELECT 1 FROM objetos ob WHERE ob.id = ${objeto} AND ob.conta_id = ${p(f.conta)})`,
+  return juntar(`${v}.fora = 0`, f.conta && `EXISTS (SELECT 1 FROM objetos ob WHERE ob.id = ${objeto} AND ${igual(p, 'ob.conta_id', f.conta)})`,
     f.dash && (f.dash === 'sem' ? `${v}.dash_id IS NULL` : `${v}.dash_id = ${p(f.dash)}`),
     f.fonte && (f.fonte === 'sem' ? `${v}.fonte IS NULL` : `${v}.fonte = ${p(f.fonte)}`),
     f.plataforma && `${v}.plataforma = ${p(f.plataforma)}`,
@@ -100,7 +122,7 @@ const temPedido = (extra = '') => `EXISTS (SELECT 1 FROM vendas r WHERE r.plataf
 function antigas(p, de, ate, f, porCampanha = porObjeto(f)) {
   return `${DE_ANTES} WHERE x.de >= ${p(de)} AND x.ate <= ${p(ate)}
       AND NOT ${temPedido(porCampanha ? " AND (x.campanha_id = '' OR r.via IS NOT NULL)" : '')}
-      ${juntar(daDona(p, f.dash), f.conta && `ox.conta_id = ${p(f.conta)}`, f.fonte && (f.fonte === 'FB' ? "x.campanha_id <> ''" : f.fonte === 'sem' ? "x.campanha_id = ''" : '0'),
+      ${juntar(daDona(p, f.dash), igual(p, 'ox.conta_id', f.conta), f.fonte && (f.fonte === 'FB' ? "x.campanha_id <> ''" : f.fonte === 'sem' ? "x.campanha_id = ''" : '0'),
     f.plataforma && `x.plataforma = ${p(f.plataforma)}`, f.produto && `x.produto = ${p(f.produto)}`,
     igual(p, 'x.campanha_id', f.campanha), igual(p, 'x.conjunto_id', f.conjunto), igual(p, 'x.anuncio_id', f.anuncio))}`;
 }
@@ -171,19 +193,13 @@ function pedidosPor(lista, chave) {
   return [...contar(lista, chave)].map(([k, x]) => [k, { pedidos: x.n, vendas: certos.get(k)?.n ?? 0, receita: sobra(certos.get(k)), bruto: certos.get(k)?.bruto ?? 0, pendentes: abertos.get(k)?.n ?? 0 }]);
 }
 
-// Pessoas por dia e anúncio, na página. O dia que já fechou sai do total guardado; os outros, visita por visita.
-const naPagina = (p, de, ate, tipo = null) => `(SELECT tipo, campanha_id, conjunto_id, anuncio_id, pessoas FROM pagina_dia WHERE dia BETWEEN ${p(de)} AND ${p(ate)}${juntar(tipo && `tipo = ${p(tipo)}`)}
-  UNION ALL SELECT tipo, campanha_id, conjunto_id, anuncio_id, COUNT(DISTINCT visitante) FROM eventos
-  WHERE dia >= MAX(${p(de)}, COALESCE((SELECT valor FROM ajustes WHERE chave = 'pagina_aberta'), '')) AND dia <= ${p(ate)}${juntar(tipo && `tipo = ${p(tipo)}`)} GROUP BY dia, tipo, campanha_id, conjunto_id, anuncio_id)`;
-
 // ---------- Cartões e quadros ----------
 export async function resumo(db, de, ate, f = {}, lido = leitura(db, de, ate, f)) {
-  const [gasto, pedidosLidos, itens, todas, proprio, lista] = await Promise.all([
+  const [gasto, pedidosLidos, itens, todas, lista] = await Promise.all([
     lido.gasto(), lido.pedidos(),
     buscar(db, (p) => `SELECT json_extract(i.value, '$.nome') AS nome, COUNT(DISTINCT v.grupo) AS n FROM vendas v, json_each(v.itens) i
       WHERE v.situacao = 'paga' AND v.dia BETWEEN ${p(de)} AND ${p(ate)}${doVenda(p, f)} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 60`),
     lido.antigas(),
-    buscar(db, (p) => `SELECT e.tipo, SUM(e.pessoas) AS pessoas FROM ${naPagina(p, de, ate)} e WHERE 1${juntar(daDash(p, f.dash, 'e.campanha_id'))} GROUP BY 1`),
     recorte(f) || f.dash === 'sem' ? [] : despesasDe(db, f.dash, de, ate),
   ]);
   const situacoes = contar(pedidosLidos, (l) => l.situacao);
@@ -207,7 +223,6 @@ export async function resumo(db, de, ate, f = {}, lido = leitura(db, de, ate, f)
     sem_taxa: ler('paga', 'sem_taxa'), reembolso: dividir(devolvidas.n, total.vendas + devolvidas.n),
     lista_despesas: lista.map(({ nome, categoria, valor, dia }) => ({ nome, categoria, valor, dia })),
     metodos, produtos: [...produtos].map(([nome, n]) => ({ nome, n })).sort((x, y) => y.n - x.n || (x.nome > y.nome ? 1 : -1)).slice(0, 8), origem: Object.fromEntries(vias.map((x) => [x.via, { n: x.n, liquido: x.liquido }])),
-    script: Object.fromEntries(proprio.map((x) => [x.tipo, x.pessoas])),
     com_campanha: vias.reduce((s, x) => s + (x.via === 'sem' ? 0 : x.n), 0) + todas.reduce((s, x) => s + (x.com_anuncio ? x.vendas : 0), 0),
     importadas: a.pedidos ? { vendas: a.vendas, receita: a.receita, de: antes.map((x) => x.de).sort()[0], ate: antes.map((x) => x.ate).sort().at(-1) } : null,
   };
@@ -283,13 +298,12 @@ export async function tabela(db, nivel, de, ate, f = {}) {
     gastos AS (SELECT g.${col} AS id, MAX(g.conta_id) AS conta_id, ${SOMAS} FROM (${anuncios(p, de, ate, f)}) g ${COM_CONTA} WHERE g.${col} IS NOT NULL GROUP BY 1),
     vendidos AS (SELECT ${daVenda} AS id, ${SOMAS_VENDAS}, COUNT(DISTINCT CASE WHEN v.situacao = 'paga' AND v.via = 'provavel' THEN v.grupo END) AS provaveis ${vendasDe(p, de, ate, f)} AND ${daVenda} IS NOT NULL GROUP BY 1),
     antigos AS (SELECT ${daAntiga} AS id, ${somasAntigas(f)} ${antigas(p, de, ate, f, true)} AND ${daAntiga} IS NOT NULL GROUP BY 1),
-    idas AS (SELECT ${nivel === 'conta' ? 'NULL' : 'e.' + col} AS id, SUM(e.pessoas) AS ic_pagina FROM ${naPagina(p, de, ate, 'ic')} e GROUP BY 1),
     ids AS (SELECT id FROM gastos UNION SELECT id FROM vendidos UNION SELECT id FROM antigos${f.parados && nivel !== 'conta' ? ` UNION SELECT id FROM (SELECT oo.id FROM objetos oo WHERE oo.nivel = '${nivel}' AND ${quemEntra(p, col, f)}${juntar(
-    f.conta && `oo.conta_id = ${p(f.conta)}`, igual(p, 'oo.campanha_id', f.campanha), igual(p, 'oo.conjunto_id', f.conjunto), daDash(p, f.dash, 'oo.campanha_id'))} ORDER BY oo.situacao = 'ACTIVE' DESC, oo.id DESC LIMIT 300)` : ''})
+    igual(p, 'oo.conta_id', f.conta), igual(p, 'oo.campanha_id', f.campanha), igual(p, 'oo.conjunto_id', f.conjunto), daDash(p, f.dash, 'oo.campanha_id'))} ORDER BY oo.situacao = 'ACTIVE' DESC, oo.id DESC LIMIT 300)` : ''})
     SELECT ids.id, ${nivel === 'conta' ? 'ct.nome, ct.situacao, ct.ativa AS ligado, NULL AS orcamento, NULL AS lance, NULL AS campanha_id, NULL AS conjunto_id, NULL AS dash_id'
     : 'o.nome, o.situacao, o.ligado, o.orcamento, o.lance, o.campanha_id, o.conjunto_id, oc.dash_id, oc.nome AS campanha, oj.nome AS conjunto'}, ct.id AS conta_id, ct.nome AS conta, ct.moeda,
-      g.gasto, g.imposto, g.impressoes, g.cliques, g.visitas, g.ic, g.video_3s, g.video_75, ${['vendas', 'pedidos', 'receita', 'bruto', 'pendentes'].map((c) => `COALESCE(v.${c}, 0) + COALESCE(x.${c}, 0) AS ${c}`).join(', ')}, v.provaveis, e.ic_pagina
-    FROM ids LEFT JOIN gastos g ON g.id = ids.id LEFT JOIN vendidos v ON v.id = ids.id LEFT JOIN antigos x ON x.id = ids.id LEFT JOIN idas e ON e.id = ids.id
+      ${DO_GASTO.map((c) => 'g.' + c).join(', ')}, ${['vendas', 'pedidos', 'receita', 'bruto', 'pendentes'].map((c) => `COALESCE(v.${c}, 0) + COALESCE(x.${c}, 0) AS ${c}`).join(', ')}, v.provaveis
+    FROM ids LEFT JOIN gastos g ON g.id = ids.id LEFT JOIN vendidos v ON v.id = ids.id LEFT JOIN antigos x ON x.id = ids.id
       ${nivel === 'conta' ? 'LEFT JOIN contas ct ON ct.id = ids.id' : 'LEFT JOIN objetos o ON o.id = ids.id LEFT JOIN objetos oc ON oc.id = o.campanha_id LEFT JOIN objetos oj ON oj.id = o.conjunto_id LEFT JOIN contas ct ON ct.id = COALESCE(o.conta_id, g.conta_id)'}`), cambios(db)]);
   return dados.map((l) => derivar({ ...zerar(l, f.semImposto), ...emReal(l, trocas.get(l.moeda)), provaveis: Number(l.provaveis ?? 0) }))
     .sort((a, b) => b.gasto - a.gasto || b.receita - a.receita || (b.situacao === 'ACTIVE') - (a.situacao === 'ACTIVE') || (a.id < b.id ? 1 : -1)); // sem gasto: ligados primeiro, depois os mais novos
@@ -354,26 +368,28 @@ export async function deFora(db, por, de, ate, f = {}) {
 }
 
 // ---------- Vendas ----------
+const semOrigem = (v) => (v.via ? null : v.dividida ? 'Só no total do dia' : motivo(v));
 const FILTROS = {
   todas: '1', pagas: "v.situacao = 'paga'", esperando: "v.situacao IN ('pendente', 'expirada')", recusadas: "v.situacao = 'recusada'",
-  sem_anuncio: "v.situacao = 'paga' AND v.via IS NULL", devolvidas: "v.situacao IN ('reembolsada', 'contestada')",
+  sem_anuncio: `v.situacao = 'paga' AND v.via IS NULL AND NOT ${DIVIDIDA}`, devolvidas: "v.situacao IN ('reembolsada', 'contestada')",
 };
 export async function listarVendas(db, de, ate, { filtro = 'todas', pagina = 0, busca = null, ...f } = {}) {
   const onde = (p) => `v.dia BETWEEN ${p(de)} AND ${p(ate)} AND ${filtro === 'fora' ? 'v.fora <> 0' : (FILTROS[filtro] ?? '1') + doVenda(p, f)}
     ${busca ? `AND instr(lower(COALESCE(v.cliente, '') || ' ' || v.itens || ' ' || v.id || ' ' || COALESCE(v.utm_content, '') || ' ' || COALESCE(v.utm_campaign, '')), lower(${p(busca)})) > 0` : ''}`;
-  const [[{ n: total }], itens] = await Promise.all([
-    buscar(db, (p) => `SELECT COUNT(*) AS n FROM vendas v WHERE ${onde(p)}`),
-    buscar(db, (p) => `SELECT v.id, v.grupo, v.plataforma, v.criada_em, v.situacao, v.metodo, v.liquido, v.bruto, ${RECEITA} AS receita, v.itens, v.cliente, v.via, v.aviso, v.fora, v.sem_taxa, v.moeda, v.cambio, v.dash_id,
+  // somadas: as que entraram na importação só como total do dia, sem pedido para listar.
+  const [[{ n: total }], [antes], itens] = await Promise.all([
+    buscar(db, (p) => `SELECT COUNT(*) AS n FROM vendas v WHERE ${onde(p)}`), lerAntigas(db, de, ate, filtro === 'sem_anuncio' ? { ...f, fonte: 'sem' } : f, 'SUM(x.vendas) AS n'),
+    buscar(db, (p) => `SELECT v.id, v.grupo, v.plataforma, v.criada_em, v.situacao, v.metodo, v.liquido, v.bruto, ${RECEITA} AS receita, v.itens, v.cliente, v.via, v.aviso, v.fora, v.sem_taxa, v.moeda, v.cambio, v.dash_id, ${DIVIDIDA} AS dividida,
         v.utm_source, v.utm_medium, v.utm_campaign, v.utm_content, v.utm_term, v.src, v.sck, o.nome AS anuncio, ca.nome AS campanha
       FROM vendas v LEFT JOIN objetos o ON o.id = v.anuncio_id LEFT JOIN objetos ca ON ca.id = v.campanha_id
       WHERE ${onde(p)} ORDER BY v.criada_em DESC, v.id LIMIT 50 OFFSET ${p(pagina * 50)}`),
   ]);
-  return { total, pagina, itens: itens.map((v) => ({ ...v, itens: JSON.parse(v.itens ?? '[]'), motivo: v.via ? null : motivo(v) })) };
+  return { total, pagina, somadas: antes?.n ?? 0, itens: itens.map((v) => ({ ...v, itens: JSON.parse(v.itens ?? '[]'), motivo: semOrigem(v) })) };
 }
 
 // A trilha: de qual anúncio veio, por onde passou e todos os avisos que chegaram daquela venda.
 export async function umaVenda(db, id) {
-  const v = await uma(db, `SELECT v.*, ${RECEITA} AS receita, w.nome AS webhook, o.nome AS anuncio, cj.nome AS conjunto, ca.nome AS campanha, d.nome AS dashboard
+  const v = await uma(db, `SELECT v.*, ${DIVIDIDA} AS dividida, ${RECEITA} AS receita, w.nome AS webhook, o.nome AS anuncio, cj.nome AS conjunto, ca.nome AS campanha, d.nome AS dashboard
     FROM vendas v LEFT JOIN webhooks w ON w.id = v.webhook_id LEFT JOIN objetos o ON o.id = v.anuncio_id LEFT JOIN objetos cj ON cj.id = v.conjunto_id
       LEFT JOIN objetos ca ON ca.id = v.campanha_id LEFT JOIN dashboards d ON d.id = v.dash_id WHERE v.id = ?`, id);
   if (!v) return null;
@@ -382,7 +398,7 @@ export async function umaVenda(db, id) {
     v.visitante ? linhas(db, 'SELECT em, tipo, pagina, botao, site, aparelho FROM eventos WHERE visitante = ? AND em <= ? ORDER BY em DESC LIMIT 20', v.visitante, v.criada_em + 60e3) : [],
     linhas(db, 'SELECT id, produto, situacao, liquido FROM vendas WHERE grupo = ? AND id <> ? AND dia BETWEEN ? AND ?', v.grupo, id, somaDias(v.dia, -40), somaDias(v.dia, 40)),
   ]);
-  return { ...v, itens: JSON.parse(v.itens ?? '[]'), motivo: v.via ? null : motivo(v), avisos, passos: passos.reverse(), juntas };
+  return { ...v, itens: JSON.parse(v.itens ?? '[]'), motivo: semOrigem(v), avisos, passos: passos.reverse(), juntas };
 }
 
 // ---------- Histórico inteiro ----------

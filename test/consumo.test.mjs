@@ -6,7 +6,7 @@ import { anotarLidas, linhas, rodar, uma } from '../src/banco.js';
 import { resumo, tabela } from '../src/painel.js';
 import { limpeza } from '../src/tarefas.js';
 import { rotina } from '../src/worker.js';
-import { AGORA, ambiente, amostra, CELULAR, conta, contarIdas, gastar, HOJE, novo, objeto, UTMS, wiven } from './apoio.mjs';
+import { AGORA, ambiente, amostra, CELULAR, codigoDe, conta, contarIdas, gastar, HOJE, novo, objeto, UTMS, wiven } from './apoio.mjs';
 
 // Tabelas que crescem sem parar, e os índices que só têm o que foge do normal: esses podem ser lidos inteiros.
 const GRANDES = new Set(['vendas', 'eventos', 'anuncio_dia', 'campanha_hora', 'objetos', 'avisos_recebidos', 'visitantes', 'pixel_eventos', 'pagina_dia', 'cotacoes']);
@@ -29,7 +29,7 @@ test('nada que roda o dia inteiro lê uma tabela grande de ponta a ponta', async
   const { id: dash } = await a.mandar('dashboards', { nome: 'Bordado', contas: ['1'], palavras: ['bordado', 'Produto'] });
   await objeto(real, '120000000000000001', 'campanha', '1', 'bordado | teste', { dash_id: dash });
   await gastar(real, HOJE, '120000000000000003', '120000000000000001', '1', 500);
-  await a.mandar('sites', { site: 'loja.test', dash_id: dash });
+  const c = await codigoDe(real, dash);
   await a.mandar('pixels', { nome: 'P', numero: '1234567890123', dash_id: dash, eventos: ['PageView', 'ViewContent', 'InitiateCheckout', 'AddPaymentInfo', 'Purchase'] });
   await a.mandar('regras', { nome: 'CPA', modo: 'avisar', regra: { nivel: 'campanha', condicoes: [{ metrica: 'custo', op: 'maior', valor: 1 }], acao: { tipo: 'pausar' }, periodo: '7', cada: 15 } });
   const [w, cakto] = [await a.webhook('wiven'), await a.webhook('cakto')];
@@ -37,7 +37,7 @@ test('nada que roda o dia inteiro lê uma tabela grande de ponta a ponta', async
 
   const maximo = {};
   const medir = async (nome, fazer) => { onde = nome; contagem = 0; await fazer(); maximo[nome] = contagem; };
-  const evento = (corpo) => a.pedir('POST', '/e', { corpo: JSON.stringify({ v: 'visitante-1', p: '/', u: UTMS, x: [], ...corpo }), cabecalhos: { origin: 'https://loja.test', 'user-agent': CELULAR } });
+  const evento = (corpo) => a.pedir('POST', '/e', { corpo: JSON.stringify({ c, v: 'visitante-1', p: '/', u: UTMS, x: [], ...corpo }), cabecalhos: { origin: 'https://loja.test', 'user-agent': CELULAR } });
   await medir('visita', () => evento({ id: 'evento-001', t: 'visita' }));
   await medir('ficou', () => evento({ id: 'evento-001', t: 'viu' }));
   await medir('ic', () => evento({ id: 'evento-002', t: 'ic', o: 'OFERTA1' }));
@@ -46,7 +46,7 @@ test('nada que roda o dia inteiro lê uma tabela grande de ponta a ponta', async
   await medir('outra plataforma', () => a.pedir('POST', cakto.caminho, { corpo: amostra('cakto') }));
   for (let i = 0; i < 6; i++) await medir('minuto ' + i, () => rotina(a.env, { agora: AGORA + i * 60e3 }));
   await medir('meia-noite', () => rotina(a.env, { agora: Date.parse('2026-12-25T03:12:00Z') }));
-  for (const c of ['pulso', 'inicio', 'opcoes', 'painel', 'painel?de=2026-12-18&ate=2026-12-24', 'painel?dash=' + dash, 'painel?conta=1', 'tabela?nivel=campanha', 'tabela?nivel=anuncio&dash=' + dash, 'vendas', 'venda?id=wiven:tx1', 'webhooks', 'avisos', 'notificacoes', 'pixels', 'regras']) await medir(c, () => a.pegar(c));
+  for (const c of ['pulso', 'inicio', 'opcoes', 'painel', 'painel?de=2026-12-18&ate=2026-12-24', 'painel?dash=' + dash, 'painel?conta=1', 'pagina', 'pagina?dash=' + dash, 'tabela?nivel=campanha', 'tabela?nivel=anuncio&dash=' + dash, 'vendas', 'venda?id=wiven:tx1', 'webhooks', 'avisos', 'notificacoes', 'pixels', 'regras']) await medir(c, () => a.pegar(c));
 
   // Uma vez por dia pode: fechar os dias, tirar o que é velho e rever de quem é cada campanha.
   const ruins = [];
@@ -60,18 +60,19 @@ test('nada que roda o dia inteiro lê uma tabela grande de ponta a ponta', async
 });
 
 test('cada pedido vai poucas vezes ao banco: cada ida gasta processador, e o plano grátis dá 10 ms por pedido', async () => {
-  const a = await ambiente({ BUSCAR: async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => ({ data: [], events_received: 1 }), text: async () => '' }) });
+  let daMeta = [];
+  const a = await ambiente({ BUSCAR: async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => ({ data: daMeta, events_received: 1 }), text: async () => '' }) });
   await conta(a.db, '1');
   await objeto(a.db, '120000000000000001', 'campanha', '1', 'bordado | teste');
   await gastar(a.db, HOJE, '120000000000000003', '120000000000000001', '1', 500);
   const { id: dash } = await a.mandar('dashboards', { nome: 'Bordado', contas: ['1'], palavras: ['bordado'] });
-  await a.mandar('sites', { site: 'loja.test', dash_id: dash });
+  const c = await codigoDe(a.db, dash);
   const { id } = await a.mandar('pixels', { nome: 'P', numero: '1234567890123', dash_id: dash, acesso: 'x'.repeat(50) });
   const w = await a.webhook('wiven');
   const idas = contarIdas(a.env);
   await a.pegar('pulso'); // a primeira de todas ainda confere as tabelas
   const conferir = async (nome, maximo, fazer) => { const n = await idas(fazer); assert.ok(n <= maximo, `${nome}: ${n} idas, o máximo é ${maximo}`); };
-  const evento = (t, n) => a.pedir('POST', '/e', { corpo: { id: 'evento-' + n, t, v: 'visitante-1', p: '/', u: UTMS, x: ['utmify'] }, cabecalhos: { origin: 'https://loja.test', 'user-agent': CELULAR } });
+  const evento = (t, n) => a.pedir('POST', '/e', { corpo: { id: 'evento-' + n, c, t, v: 'visitante-1', p: '/', u: UTMS, x: ['utmify'] }, cabecalhos: { origin: `https://loja-${n}.test`, 'user-agent': CELULAR } }); // endereço novo a cada vez: o pior caso, porque ele ainda entra na lista
   const vender = (tx, situacao, evento = 'TRANSACTION_PAID') => a.pedir('POST', w.caminho, { corpo: wiven(evento, { trackProps: UTMS }, { id: tx, status: situacao }) });
   for (const modo of ['ensaio', 'ligado']) {
     if (modo === 'ligado') await a.mandar('pixels/modo', { id, modo, confirmado: true });
@@ -83,7 +84,12 @@ test('cada pedido vai poucas vezes ao banco: cada ida gasta processador, e o pla
     await conferir('paga ' + modo, 6, () => vender('pix' + modo, 'COMPLETED'));
   }
   assert.equal((await linhas(a.db, "SELECT 1 FROM pixel_eventos WHERE evento = 'Purchase'")).length, 2, 'as duas compras passaram pelo pixel');
-  for (const [c, maximo] of Object.entries({ pulso: 1, inicio: 1, opcoes: 1, painel: 2, 'painel?de=2026-12-18&ate=2026-12-24': 2, 'tabela?nivel=campanha': 2, vendas: 1, notificacoes: 1, webhooks: 1, avisos: 1, pixels: 2, regras: 1, taxas: 1 })) await conferir(c, maximo, () => a.pegar(c));
+  for (const [c, maximo] of Object.entries({ pulso: 1, inicio: 1, opcoes: 1, pagina: 1, teste: 1, painel: 2, 'painel?de=2026-12-18&ate=2026-12-24': 2, 'tabela?nivel=campanha': 2, vendas: 1, notificacoes: 1, webhooks: 1, avisos: 1, pixels: 2, regras: 1, taxas: 1 })) await conferir(c, maximo, () => a.pegar(c));
+  await a.mandar('atualizar', { desde: AGORA + 60e3, conta: '1', tipo: 'gasto' }, { agora: AGORA + 60e3 });
+  daMeta = [{ date_start: HOJE, ad_id: '120000000000000003', adset_id: '120000000000000002', campaign_id: '120000000000000001', spend: '77.10', impressions: '10', inline_link_clicks: '1' }];
+  await conferir('Atualizar uma conta', 2, () => a.mandar('atualizar', { desde: AGORA + 120e3, conta: '1', tipo: 'gasto' }, { agora: AGORA + 120e3 }));
+  assert.equal((await uma(a.db, 'SELECT gasto FROM anuncio_dia WHERE anuncio_id = ? AND dia = ?', '120000000000000003', HOJE)).gasto, 7710, 'e gravou o gasto novo');
+  daMeta = [];
   await conferir('rotina com a limpeza do dia', 14, () => rotina(a.env, { agora: AGORA }));
   for (let i = 1; i < 6; i++) await conferir('rotina ' + i, 8, () => rotina(a.env, { agora: AGORA + i * 60e3 }));
 });
@@ -113,22 +119,23 @@ test('dia fechado mostra o mesmo que o dia aberto, e fica depois que as visitas 
     const [dias, tipo, v] = [sorte(4), sorte(3) ? 'visita' : 'ic', 'pessoa-' + sorte(25)];
     const dia = new Date(Date.parse(HOJE) - dias * 864e5).toISOString().slice(0, 10);
     const [c, cj, ad] = [['11', '21', '31'], ['11', '21', '32'], ['12', '22', '33'], ['11', null, null], [null, null, null]][sorte(5)];
-    await rodar(db, 'INSERT INTO eventos (id, visitante, tipo, em, dia, campanha_id, conjunto_id, anuncio_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', 'e' + i, v, tipo, AGORA - dias * 864e5, dia, c, cj, ad);
+    const clique = tipo === 'visita' && c && sorte(3) ? 'k' + i : null; // sem ele, a pessoa recarregou ou voltou: não é outra visita
+    await rodar(db, 'INSERT INTO eventos (id, visitante, tipo, em, dia, campanha_id, conjunto_id, anuncio_id, clique) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', 'e' + i, v, tipo, AGORA - dias * 864e5, dia, c, cj, ad, clique);
     const k = [dia, tipo, c, cj, ad].join('|');
-    certo.set(k, (certo.get(k) ?? new Set()).add(v));
+    if (c && (tipo === 'ic' || clique)) certo.set(k, (certo.get(k) ?? new Set()).add(clique ?? v));
   }
   const DE = '2026-12-21';
   const naMao = (tipo, quais = () => true, de = DE) => [...certo].filter(([k]) => { const [dia, t, c, cj, ad] = k.split('|'); return t === tipo && dia >= de && quais({ c, cj, ad }); }).reduce((n, [, g]) => n + g.size, 0);
   const conferir = async (quando) => {
-    for (const [f, quais] of [[{}, () => true], [{ dash: 'bor' }, (x) => x.c === '11'], [{ dash: 'sem' }, (x) => x.c !== '11']]) {
+    for (const [f, quais] of [[{}, () => true], [{ dash: 'bor' }, (x) => x.c === '11'], [{ dash: 'sem' }, (x) => x.c === '12']]) {
       for (const de of [DE, '2026-12-23', HOJE]) {
-        const { script } = await resumo(db, de, HOJE, f);
-        assert.deepEqual([script.visita ?? 0, script.ic ?? 0], [naMao('visita', quais, de), naMao('ic', quais, de)], `${quando}: ${JSON.stringify(f)} desde ${de}`);
+        const r = await resumo(db, de, HOJE, f);
+        assert.deepEqual([r.visitas, r.ic], [naMao('visita', quais, de), naMao('ic', quais, de)], `${quando}: ${JSON.stringify(f)} desde ${de}`);
       }
     }
-    await gastar(db, HOJE, '31', '11', '1', 1, { conjunto_id: '21' }).catch(() => {});
     for (const [nivel, id, quais] of [['campanha', '11', (x) => x.c === '11'], ['conjunto', '21', (x) => x.cj === '21'], ['anuncio', '31', (x) => x.ad === '31']]) {
-      assert.equal((await tabela(db, nivel, DE, HOJE)).find((l) => l.id === id).ic_pagina, naMao('ic', quais), `${quando}: ${nivel}`);
+      const l = (await tabela(db, nivel, DE, HOJE)).find((x) => x.id === id);
+      assert.deepEqual([l.visitas, l.ic], [naMao('visita', quais), naMao('ic', quais)], `${quando}: ${nivel}`);
     }
   };
   await conferir('aberto');

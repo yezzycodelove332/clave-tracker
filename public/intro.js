@@ -6,6 +6,9 @@
   letra.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Unbounded:wght@800&display=swap';
   document.head.appendChild(letra);
 
+  // Os dados do painel começam a vir junto com o programa, e não depois dele.
+  if (location.hash.indexOf('#criar=') !== 0) window.cedo = fetch('/api/inicio').catch(function () { return null; });
+
   var caixa = document.getElementById('intro');
   var comeco = Date.now();
   var minimo = 1500; // o tempo do desenho; se os números demorarem mais, ela espera por eles

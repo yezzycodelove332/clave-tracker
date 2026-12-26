@@ -6,7 +6,7 @@ import { Recusa } from './recusa.js';
 import { diaDe, horaDe } from './tempo.js';
 import { emDinheiro } from './texto.js';
 
-export const PADRAO = { paga: true, pendente: false, devolvida: true, valor: 'bruto', produto: false, campanha: false, dashboard: true, horas: [], relatorio: 'curto' };
+export const PADRAO = { paga: true, pendente: false, devolvida: true, valor: 'bruto', produto: false, campanha: false, dashboard: true, horas: [], relatorio: 'curto', dashboards: null };
 const comPadrao = (guardadas) => ({ ...PADRAO, ...deJson(guardadas, {}) });
 export const lerPreferencias = async (db) => comPadrao(await lerAjuste(db, 'avisos'));
 export async function salvarPreferencias(db, d) {
@@ -14,6 +14,7 @@ export async function salvarPreferencias(db, d) {
   for (const k of ['paga', 'pendente', 'devolvida', 'produto', 'campanha', 'dashboard']) p[k] = d[k] === true;
   p.valor = ['liquido', 'bruto', 'esconder'].includes(d.valor) ? d.valor : PADRAO.valor;
   p.relatorio = ['curto', 'completo', 'dashboards'].includes(d.relatorio) ? d.relatorio : 'curto';
+  p.dashboards = Array.isArray(d.dashboards) ? [...new Set(d.dashboards.map(String))].slice(0, 200) : null; // vazio é todas, com as que você ainda vai criar
   p.horas = [...new Set((d.horas ?? []).map(Number))].filter((h) => Number.isInteger(h) && h >= 0 && h <= 23).sort((a, b) => a - b);
   await salvarAjuste(db, 'avisos', JSON.stringify(p));
   return p;
@@ -60,22 +61,25 @@ export async function avisar(env, { tipo, titulo, texto }, agora, junto = []) {
   await empurrar(env, aparelhos, ajustesDe(ajustes), agora).catch((e) => console.error('aviso no celular', e.message));
 }
 
-// "Venda aprovada! | Nome da oferta" e, embaixo, "Valor: R$ 29,90". geral: o nome que você deu à dashboard que soma tudo, para a venda que não é de nenhuma outra.
+// "Venda aprovada! | Nome da oferta" e, embaixo, "Valor: R$ 29,90".
 const TITULOS = { paga: 'Venda aprovada!', pendente: 'Venda pendente', reembolsada: 'Venda reembolsada', contestada: 'Venda contestada' };
-export function textoDaVenda(v, p, geral) {
+export function textoDaVenda(v, p, nome) {
   const valor = p.valor === 'esconder' ? null : emDinheiro((p.valor === 'bruto' ? v.bruto || v.liquido : v.liquido ?? v.bruto) ?? 0); // nem todo checkout diz os dois
   const partes = [valor && `Valor: ${valor}`, p.produto && v.produto, p.campanha && v.campanha].filter(Boolean);
-  return { tipo: v.situacao === 'paga' ? 'paga' : 'venda', titulo: [TITULOS[v.situacao], p.dashboard && (v.dashboard || geral || 'Geral')].filter(Boolean).join(' | '), texto: partes.join('\n') || 'Clave Tracker' };
+  return { tipo: v.situacao === 'paga' ? 'paga' : 'venda', titulo: [TITULOS[v.situacao], p.dashboard && nome].filter(Boolean).join(' | '), texto: partes.join('\n') || 'Clave Tracker' };
 }
+// A venda de uma dashboard marcada chega com o nome dela. As outras chegam com o da Geral, a que soma tudo, se ela estiver marcada. Um aviso por venda, sempre.
+const emNomeDe = (v, p, geral) => { const marcada = (id) => !p.dashboards || p.dashboards.includes(id); return v.dashboard && marcada(v.dash_id) ? v.dashboard : marcada('geral') ? geral || 'Geral' : null; };
 const quer = (p, v) => Boolean(TITULOS[v.situacao]) && (v.situacao === 'paga' ? p.paga : v.situacao === 'pendente' ? p.pendente : p.devolvida);
 const tocar = (env, agora) => [porAjuste(env.DB, 'paga_em', agora)]; // o painel aberto toca o som de dinheiro
 export async function avisarVenda(env, v, { avisos, nome_geral: geral }, agora) {
   const p = comPadrao(avisos);
-  if (!v.mudou || v.fora === 1 || !quer(p, v)) return;
-  await avisar(env, textoDaVenda(v, p, geral), agora, v.situacao === 'paga' ? tocar(env, agora) : []);
+  const nome = emNomeDe(v, p, geral);
+  if (!v.mudou || v.fora === 1 || !quer(p, v) || !nome) return;
+  await avisar(env, textoDaVenda(v, p, nome), agora, v.situacao === 'paga' ? tocar(env, agora) : []);
 }
 // Botão de testar do checkout, ou webhook em modo teste: chega e toca igual a uma venda, com "Teste" no lugar do nome da dashboard.
-const deTeste = (v, p) => textoDaVenda({ ...v, dashboard: 'Teste' }, { ...p, dashboard: true });
+const deTeste = (v, p) => textoDaVenda(v, { ...p, dashboard: true }, 'Teste');
 export async function avisarTeste(env, v, { avisos }, agora) {
   const p = comPadrao(avisos);
   if (!quer(p, v)) return;
