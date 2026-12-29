@@ -8,8 +8,6 @@ import { completarPeloAnuncio, converterPendentes } from './vendas.js';
 
 const MIN = 60e3;
 const PRAZOS = { gasto: 5 * MIN, hora: 15 * MIN, objetos: 30 * MIN, passado: 180 * MIN };
-// Quem troca de tela no painel vê número novo, mas trocar várias vezes seguidas não gasta à toa o que a Meta deixa consultar. A lista de campanhas é a que mais pesa.
-const NA_TROCA = { ...PRAZOS, gasto: MIN, objetos: 2 * MIN, hora: 5 * MIN };
 // Nem quem clica em Atualizar pede de novo o que acabou de ser lido: vários cliques seguidos batiam no limite da Meta, e aí ela não responde nada por uns minutos.
 const PISO = { gasto: MIN / 4, objetos: MIN, hora: MIN };
 // Dia a dia desde o começo de três meses atrás; antes disso, o total de cada mês.
@@ -17,13 +15,13 @@ export const inicioDiario = (hoje) => somaMeses(mesDe(hoje), -3) + '-01';
 
 const AS_CONTAS = 'SELECT c.*, p.acesso, p.vence_em FROM contas c LEFT JOIN perfis p ON p.id = c.perfil_id WHERE c.ativa = 1';
 
-export async function pendentes(db, agora, desde = null, prazos = PRAZOS) {
+export async function pendentes(db, agora, desde = null) {
   const [contas, cotada, semCambio] = await Promise.all([linhas(db, AS_CONTAS), lerAjuste(db, 'cotacao_em'), uma(db, 'SELECT 1 AS sim FROM vendas WHERE cambio IS NULL LIMIT 1')]);
   const hoje = diaDe(agora);
   const lista = [];
   if ((semCambio || contas.some((c) => c.moeda !== 'BRL')) && agora - Number(cotada ?? 0) >= 360 * MIN) lista.push({ tipo: 'cotacao', atraso: Infinity }); // sem ela não dá para converter o gasto
   for (const conta of contas) {
-    for (const [tipo, prazo] of Object.entries(prazos)) {
+    for (const [tipo, prazo] of Object.entries(PRAZOS)) {
       const em = conta[tipo + '_em'] ?? 0;
       const venceu = desde && tipo !== 'passado' ? em < desde && agora - em >= PISO[tipo] : agora - em >= prazo;
       if (venceu) lista.push({ tipo, conta, atraso: (agora - em) / prazo });
@@ -90,9 +88,9 @@ export async function acessoDa(env, conta, agora = Date.now()) {
   return acesso;
 }
 
-export async function rodada(env, { agora = Date.now(), desde = null, naTroca = false, maximo = 1, conta = null, tipo = null } = {}) {
+export async function rodada(env, { agora = Date.now(), desde = null, maximo = 1, conta = null, tipo = null } = {}) {
   const db = env.DB;
-  const [pausa, tudo] = await Promise.all([lerAjuste(db, 'meta_pausa_ate'), pendentes(db, agora, desde, naTroca ? NA_TROCA : PRAZOS)]);
+  const [pausa, tudo] = await Promise.all([lerAjuste(db, 'meta_pausa_ate'), pendentes(db, agora, desde)]);
   // A tela pede uma conta e um assunto por vez, vários pedidos juntos: cada um cabe no plano grátis e nenhum espera pelo outro.
   const fila = tudo.filter((t) => (!conta || t.conta?.id === conta) && (!tipo || t.tipo === tipo));
   if (Number(pausa ?? 0) > agora) return { feitas: 0, faltam: 0, erro: 'A Meta pediu para esperar um pouco.' };
@@ -133,10 +131,11 @@ export async function limpeza(db, agora) {
       ON CONFLICT (dia, tipo, campanha_id, conjunto_id, anuncio_id) DO UPDATE SET pessoas = excluded.pessoas`).bind(hoje),
     db.prepare("INSERT INTO ajustes (chave, valor) VALUES ('pagina_aberta', ?1) ON CONFLICT (chave) DO UPDATE SET valor = ?1").bind(hoje)]);
   const antes = (dias) => agora - dias * 864e5;
-  await db.batch([['avisos_recebidos', 15], ['contatos', 8], ['visitantes', 10], ['pixel_eventos', 30], ['notificacoes', 30], ['registros', 90], ['tentativas', 1]]
+  await db.batch([['avisos_recebidos', 15], ['contatos', 8], ['visitantes', 10], ['pixel_eventos', 30], ['registros', 2], ['tentativas', 1]]
     .map(([tabela, dias]) => db.prepare(`DELETE FROM ${tabela} WHERE em < ?`).bind(antes(dias)))
     .concat(['eventos', 'pixel_dia'].map((tabela) => db.prepare(`DELETE FROM ${tabela} WHERE dia < ?`).bind(somaDias(hoje, -90))))
-    .concat([db.prepare('DELETE FROM campanha_hora WHERE dia < ?').bind(somaDias(hoje, -400)), db.prepare('UPDATE pixel_eventos SET corpo = NULL WHERE em < ? AND corpo IS NOT NULL').bind(antes(8)),
+    // O último aviso fica: é dele que sai o número do próximo.
+    .concat([db.prepare('DELETE FROM notificacoes WHERE em < ? AND id < (SELECT MAX(id) FROM notificacoes)').bind(antes(2)), db.prepare('DELETE FROM campanha_hora WHERE dia < ?').bind(somaDias(hoje, -400)), db.prepare('UPDATE pixel_eventos SET corpo = NULL WHERE em < ? AND corpo IS NOT NULL').bind(antes(8)),
       db.prepare('UPDATE contas SET permanente = NULL WHERE permanente = 0'),
       db.prepare('UPDATE vendas SET comprador = NULL WHERE dia BETWEEN ? AND ? AND comprador IS NOT NULL').bind(somaDias(hoje, -20), somaDias(hoje, -3))]));
   await aplicar(db); // a campanha que só o que ela vendeu diz de quem é

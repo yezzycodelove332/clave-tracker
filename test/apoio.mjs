@@ -58,7 +58,7 @@ export function contarIdas(env) {
   return async (fazer) => { n = 0; await fazer(); return n; };
 }
 // O banco como era antes de cada visita dizer de qual clique veio.
-export const semClique = async (db) => { for (const c of ['DROP INDEX eventos_dia', 'ALTER TABLE eventos DROP COLUMN clique', 'CREATE INDEX eventos_dia ON eventos (dia, tipo, campanha_id, conjunto_id, anuncio_id, visitante)']) await rodar(db, c); };
+export const semClique = async (db) => { for (const c of ['DROP INDEX eventos_clique', 'DROP INDEX eventos_dia', 'ALTER TABLE eventos DROP COLUMN clique', 'CREATE INDEX eventos_dia ON eventos (dia, tipo, campanha_id, conjunto_id, anuncio_id, visitante)']) await rodar(db, c); };
 export const contar = async (db, tabela, onde = '1') => (await uma(db, `SELECT COUNT(*) AS n FROM ${tabela} WHERE ${onde}`)).n;
 
 export async function ambiente(extra = {}) {

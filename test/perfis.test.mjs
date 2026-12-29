@@ -225,6 +225,7 @@ test('duas chamadas ao mesmo tempo atualizam as tabelas sem uma derrubar a outra
   await rodar(db, 'ALTER TABLE vendas DROP COLUMN comprador'); await rodar(db, 'ALTER TABLE contas DROP COLUMN permanente');
   for (const c of ['codigo', 'ic']) await rodar(db, 'ALTER TABLE dashboards DROP COLUMN ' + c);
   await semClique(db);
+  await rodar(db, 'ALTER TABLE aparelhos DROP COLUMN chaves');
   await rodar(db, "UPDATE ajustes SET valor = '1' WHERE chave = 'esquema'");
   // As duas leem a versão antiga antes de qualquer uma mudar.
   const esperando = [];
@@ -237,7 +238,7 @@ test('duas chamadas ao mesmo tempo atualizam as tabelas sem uma derrubar a outra
     } };
   };
   await Promise.all([preparar(junto()), preparar(junto())]);
-  assert.equal((await uma(db, "SELECT valor FROM ajustes WHERE chave = 'esquema'")).valor, '6');
+  assert.equal((await uma(db, "SELECT valor FROM ajustes WHERE chave = 'esquema'")).valor, '8');
   await uma(db, 'SELECT clique FROM eventos');
   await uma(db, 'SELECT codigo, ic FROM dashboards');
   await uma(db, 'SELECT pessoa, vence_em, ve FROM perfis');

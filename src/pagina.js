@@ -29,12 +29,13 @@ export async function anotarEvento(env, c, { origemDoPedido, navegador, ip, pais
   // Uma ida só ao banco: grava, se a página for nossa (as mesmas contas de donaDaPagina), e já lê o que vem depois.
   const vale = EM_CASA.test(site) ? null : codigo;
   const o = origem(c.u && typeof c.u === 'object' ? c.u : {});
-  // O clique no anúncio que abriu a página: o fim do código dele ou, sem código, o dia. Recarregar a página ou voltar nela depois é o mesmo clique, e a visita não conta de novo.
-  const doClique = c.t === 'visita' && o.campanha_id ? `${o.anuncio_id ?? o.campanha_id}:${fbc(c.fbc, agora)?.split('.')[3].slice(-12) ?? diaDe(agora)}` : null;
+  // O clique no anúncio que abriu a página: o fim do código dele ou, sem código, a pessoa e o dia.
+  // Recarregar, voltar depois ou abrir o mesmo clique em outro navegador (do Instagram para o Safari) é o mesmo clique, e a visita não conta de novo.
+  const doClique = c.t === 'visita' && o.campanha_id ? `${o.anuncio_id ?? o.campanha_id}:${fbc(c.fbc, agora)?.split('.')[3].slice(-12) ?? `${diaDe(agora)}:${c.v}`}` : null;
   const [guardados, ofertas, ativos, novo, { results: [campanha] }] = await juntas(db, [...sobrePaginas(db), quaisPixels(db),
     c.t === 'viu' ? consulta(db, "UPDATE eventos SET viu = 1 WHERE id = ? AND visitante = ? AND tipo = 'visita' AND viu IS NULL", c.id, c.v)
       : consulta(db, `INSERT INTO eventos (id, site, visitante, tipo, em, dia, pagina, oferta, botao, fonte, campanha_id, conjunto_id, anuncio_id, aparelho, clique)
-        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, IIF(EXISTS (SELECT 1 FROM eventos WHERE visitante = ?3 AND clique = ?16), NULL, ?16)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, IIF(EXISTS (SELECT 1 FROM eventos WHERE clique = ?16), NULL, ?16)
         FROM (SELECT MAX(COALESCE(json_extract(s.value, '$.fora'), 0)) AS fora FROM ajustes a, json_each(a.valor) s WHERE a.chave = 'sites' AND json_extract(s.value, '$.site') = ?2)
         WHERE COALESCE(fora, ?15 NOT IN (SELECT codigo FROM dashboards WHERE codigo IS NOT NULL UNION ALL SELECT valor FROM ajustes WHERE chave = 'codigo_geral')) = 0 ON CONFLICT (id) DO NOTHING`,
       c.id, site, c.v, c.t, agora, diaDe(agora), limpar(c.p, 200), limpar(c.o, 60), limpar(c.b, 80), o.fonte, o.campanha_id, o.conjunto_id, o.anuncio_id, c.m ? 'celular' : 'computador', vale, doClique),

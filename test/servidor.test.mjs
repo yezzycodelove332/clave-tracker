@@ -6,7 +6,7 @@ import { novoConvite } from '../nuvem.mjs';
 import { ligar } from '../local.mjs';
 import config from '../src/rotas-config.js';
 import painel from '../src/rotas-painel.js';
-import { linhas, rodar, uma } from '../src/banco.js';
+import { linhas, preparar, rodar, uma } from '../src/banco.js';
 import { AGORA, ambiente, antiga, CELULAR, codigoDe, conta, contar, gastar, HOJE, objeto, TOKEN, UTMS, wiven } from './apoio.mjs';
 
 const evento = (extra = {}) => ({ id: 'evento-0001', v: 'visitante-01', t: 'ic', p: '/', o: 'OFERTA1', b: 'Adquirir', m: 1,
@@ -442,9 +442,6 @@ test('botão Atualizar: cada pedido lê só a conta e o assunto pedidos', async 
   assert.deepEqual([await clicar(50, 'objetos'), await clicar(50, 'hora'), await clicar(61, 'objetos'), await clicar(61, 'hora')], [0, 0, 1, 1]);
   await rodar(a.db, "UPDATE contas SET objetos_em = -objetos_em WHERE id = '2'");
   assert.equal(await clicar(62, 'objetos'), 1, 'quem acabou de pausar ou ligar é relido na hora');
-  // Quem só trocou de tela não pede para ler tudo de novo: o servidor decide pelo tempo que passou.
-  const depois = async (seg, extra) => (await a.mandar('atualizar', { conta: '1', tipo: 'gasto', ...extra }, { agora: AGORA + seg * 1000 })).feitas;
-  assert.deepEqual([await depois(50, { naTroca: true }), await depois(70, {}), await depois(70, { naTroca: 'sim' }), await depois(70, { naTroca: true })], [0, 0, 0, 1]);
 });
 
 test('perfil extra: o acesso fica cifrado e só ele lê as contas dele', async () => {
@@ -541,26 +538,27 @@ test('uma dashboard por oferta, do começo ao fim pelas telas', async () => {
   assert.equal((await a.pegar('webhooks?dash=bordado')).webhooks.length, 1);
   const h = await a.pegar('historico');
   assert.deepEqual([h.total.vendas, h.meses.length, h.meses[0].ponto], [1, 1, '2026-12']);
+  assert.deepEqual(await a.pegar('faturado'), { total: h.total.receita });
+  assert.ok(h.total.receita > 0);
   const { itens: [v] } = await a.pegar('vendas');
   assert.equal(v.campanha, 'BOR 1');
   assert.equal((await a.mandar('venda', { id: v.id, fora: true })).fora, 1);
   assert.equal((await a.pegar('painel')).resumo.vendas, 0);
+  assert.deepEqual(await a.pegar('faturado'), { total: 0 }, 'venda tirada das contas sai do total');
 });
 
-test('pulso só muda quando algo muda', async () => {
+test('navegar pelo painel não grava nada, e o pulso diz só se entrou venda e qual versão está no ar', async () => {
   const a = await ambiente();
   const w = await a.webhook('wiven');
-  const v = async () => (await a.pegar('pulso')).versao;
-  const antes = await v();
-  assert.equal(await v(), antes);
-  await a.pegar('painel');
-  assert.equal(await v(), antes);
   await a.pedir('POST', w.caminho, { corpo: paga(), agora: AGORA + 5000 });
-  const depois = await v();
-  assert.notEqual(depois, antes);
-  await a.mandar('despesas', { nome: 'X', valor: 100, dia: HOJE }, { agora: AGORA + 9000 });
-  assert.notEqual(await v(), depois);
-  // E diz qual versão do programa está no ar, para a tela aberta perceber quando sai outra. No computador não há versão.
+  const gravou = [];
+  a.env.DB = { ...a.db, prepare: (sql) => { if (!/^\s*(select|with)\b/i.test(sql)) gravou.push(sql); return a.db.prepare(sql); } };
+  await preparar(a.env.DB); gravou.length = 0;
+  for (const c of ['inicio', 'pulso', 'opcoes', 'painel', 'historico', 'faturado', 'tabela?nivel=campanha', 'vendas', 'venda?id=wiven:tx1', 'relatorio?por=dia', 'pagina', 'regras', 'taxas', 'despesas', 'notificacoes']) await a.pegar(c, { agora: AGORA + 6000 });
+  assert.deepEqual(gravou, []);
+  a.env.DB = a.db;
+  assert.deepEqual(await a.pegar('pulso'), { paga: AGORA + 5000, economia: false, hoje: HOJE, codigo: null });
+  // Diz qual versão do programa está no ar, para a tela aberta perceber quando sai outra. No computador não há versão.
   assert.equal((await a.pegar('pulso')).codigo, null);
   a.env.VERSAO = { id: 'versao-2' };
   assert.equal((await a.pegar('pulso')).codigo, 'versao-2');

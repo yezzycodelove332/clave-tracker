@@ -3,7 +3,7 @@ import { ajustesDe, deJson, economizar, lerAjuste, linhas, rodar, todas, uma } f
 import { cartoesDe, dashboards } from './dashboards.js';
 import { metasDoDia } from './dinheiro.js';
 import { TRAVAS } from './envio.js';
-import { blocos, comeco, deFora, leitura, listarVendas, opcoes, porDashboard, relatorio, DIVIDIR_POR, resumo, SEM_DONA, serie, soNaGeral, tabela, umaVenda } from './painel.js';
+import { blocos, comeco, deFora, faturado, leitura, listarVendas, opcoes, porDashboard, relatorio, DIVIDIR_POR, resumo, SEM_DONA, serie, soNaGeral, tabela, umaVenda } from './painel.js';
 import { Recusa } from './recusa.js';
 import { rodada } from './tarefas.js';
 import { diaDe, mesDe, somaDias } from './tempo.js';
@@ -37,25 +37,22 @@ async function vendaInteira(db, id) {
   return { ...v, pixel: pixel.map(({ motivo, detalhe, ...e }) => ({ ...e, detalhe: TRAVAS[motivo]?.[0] ?? detalhe })) };
 }
 
-export const versao = async (db) => Object.values(await uma(db, `SELECT (SELECT MAX(MAX(COALESCE(gasto_em, 0), COALESCE(objetos_em, 0), COALESCE(passado_em, 0), COALESCE(meses_em, 0))) FROM contas) AS a,
-  (SELECT MIN(historico_dia) FROM contas) AS b, (SELECT MAX(ultimo_em) FROM webhooks) AS c, (SELECT MAX(id) FROM notificacoes) AS d, (SELECT valor FROM ajustes WHERE chave = 'mexeu') AS e`)).join('.');
-
 export default {
-  // Uma pergunta barata, feita de tempos em tempos: mudou alguma coisa? Só então a tela recarrega.
-  'GET pulso': async ({ db, env, agora }) => { const r = await todas({ versao: versao(db), paga: lerAjuste(db, 'paga_em'), economia: economizar(db, agora) }); return { ...r, paga: Number(r.paga ?? 0), hoje: diaDe(agora), codigo: env.VERSAO?.id ?? null }; },
+  // Uma pergunta barata, feita de tempos em tempos: entrou venda? O painel toca o som. Os números da tela só mudam quando a pessoa clica em Atualizar.
+  'GET pulso': async ({ db, env, agora }) => { const r = await todas({ paga: lerAjuste(db, 'paga_em'), economia: economizar(db, agora) }); return { ...r, paga: Number(r.paga ?? 0), hoje: diaDe(agora), codigo: env.VERSAO?.id ?? null }; },
 
   async 'GET inicio'({ db, env, agora }) {
     const hoje = diaDe(agora);
-    const [lista, contas, desde, avisos, ajustes, v] = await Promise.all([dashboards(db),
+    const [lista, contas, desde, avisos, ajustes] = await Promise.all([dashboards(db),
       linhas(db, `SELECT c.id, c.nome, c.moeda, c.situacao, c.ativa, c.imposto_pct, c.gasto_em, c.erro, c.historico_dia, c.meses_em, c.perfil_id, c.permanente, p.nome AS perfil, p.vence_em
       FROM contas c LEFT JOIN perfis p ON p.id = c.perfil_id ORDER BY c.ativa DESC, c.nome`), comeco(db),
       uma(db, `SELECT (SELECT COUNT(DISTINCT v.grupo) FROM vendas v WHERE ${SEM_DONA} AND v.dia >= ?1) AS sem_dash, (SELECT COUNT(*) FROM avisos_recebidos WHERE tipo = 'duvida') AS duvidas,
         (SELECT COUNT(*) FROM notificacoes WHERE id > CAST(COALESCE((SELECT valor FROM ajustes WHERE chave = 'lidas'), '0') AS INTEGER)) AS novas,
         (SELECT COUNT(*) FROM webhooks) AS webhooks, (SELECT MAX(ultimo_em) FROM webhooks) AS ultimo_aviso`, somaDias(hoje, -30)),
-      linhas(db, "SELECT chave, valor FROM ajustes WHERE chave IN ('cartoes_geral', 'nome_geral', 'codigo_geral', 'ic_geral', 'acoes')"), versao(db)]);
+      linhas(db, "SELECT chave, valor FROM ajustes WHERE chave IN ('cartoes_geral', 'nome_geral', 'codigo_geral', 'ic_geral', 'acoes')")]);
     const { cartoes_geral: geral, nome_geral: nome = null, codigo_geral: codigo, ic_geral: ic, acoes } = ajustesDe({ results: ajustes });
     const daGeral = cartoesDe(geral);
-    return { hoje, comeco: desde, dashboards: lista, contas, avisos, cartoes_geral: daGeral.cartoes, celular_geral: daGeral.cartoes_celular, nome_geral: nome, codigo_geral: codigo, ic_geral: deJson(ic, null), acoes: acoes === '1', local: env.LOCAL === '1', tem_token: Boolean(env.META_TOKEN), versao: v };
+    return { hoje, comeco: desde, dashboards: lista, contas, avisos, cartoes_geral: daGeral.cartoes, celular_geral: daGeral.cartoes_celular, nome_geral: nome, codigo_geral: codigo, ic_geral: deJson(ic, null), acoes: acoes === '1', local: env.LOCAL === '1', tem_token: Boolean(env.META_TOKEN) };
   },
 
   async 'GET painel'({ db, p, agora }) {
@@ -76,6 +73,7 @@ export default {
     const [total, meses, vendas] = await Promise.all([resumo(db, inicio, hoje, p, lido), serie(db, inicio, hoje, p, lido), cobertura(db, { ...p, de, ate: hoje }, hoje)]);
     return { de, ate: hoje, total, meses: meses.pontos.filter((m) => m.gasto || m.pedidos || m.despesas), vendas };
   },
+  'GET faturado': async ({ db }) => ({ total: await faturado(db) }),
   'GET opcoes': ({ db, p, agora }) => opcoes(db, somaDias(diaDe(agora), -90), p.dash),
   'GET tabela': async ({ db, q, p, agora }) => ({ linhas: await tabela(db, nivelDe(q), p.de, p.ate, { ...p, campanha: varios(q('campanha', 6000)), conjunto: varios(q('conjunto', 6000)), parados: q('parados'), rodou: p.ate >= diaDe(agora) ? somaDias(diaDe(agora), -3) : null }), vendas: await cobertura(db, p, diaDe(agora)) }),
   async 'GET serie'({ db, q, p, agora }) {
@@ -99,6 +97,6 @@ export default {
   },
   async 'POST atualizar'({ env, corpo, agora }) {
     const desde = Number(corpo.desde);
-    return rodada(env, { agora, desde: desde > 0 ? Math.min(desde, agora) : null, naTroca: corpo.naTroca === true, conta: corpo.conta ? String(corpo.conta) : null, tipo: corpo.tipo ? String(corpo.tipo) : null });
+    return rodada(env, { agora, desde: desde > 0 ? Math.min(desde, agora) : null, conta: corpo.conta ? String(corpo.conta) : null, tipo: corpo.tipo ? String(corpo.tipo) : null });
   },
 };

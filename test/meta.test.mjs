@@ -121,12 +121,11 @@ test('anúncio novo gastando sem nome adianta a leitura dos nomes', async () => 
   assert.deepEqual((await pendentes(db, AGORA)).map((t) => t.tipo), ['objetos']);
 });
 
-test('trocar de tela lê quase na hora, e trocar várias vezes seguidas não repete a leitura', async () => {
+test('a rotina lê cada assunto no prazo dele, e não antes', async () => {
   const db = await novo();
   await conta(db, '1', 'C', { historico_dia: '2026-01-01', meses_em: 1, gasto_em: AGORA, hora_em: AGORA, objetos_em: AGORA, passado_em: AGORA });
-  const trocar = async (min, tipo, extra = { naTroca: true }) => (await rodada(env(db, mundo()), { agora: AGORA + min * 60e3, conta: '1', tipo, ...extra })).feitas;
-  for (const [tipo, folga] of [['gasto', 1], ['objetos', 2], ['hora', 5]]) assert.deepEqual([await trocar(folga - 0.1, tipo), await trocar(folga, tipo), await trocar(folga + 0.5, tipo)], [0, 1, 0], tipo);
-  assert.equal(await trocar(4, 'gasto', {}), 0, 'a rotina de sempre segue no prazo dela');
+  const rodar = async (min, tipo) => (await rodada(env(db, mundo()), { agora: AGORA + min * 60e3, conta: '1', tipo })).feitas;
+  for (const [tipo, prazo] of [['gasto', 5], ['hora', 15], ['objetos', 30]]) assert.deepEqual([await rodar(prazo - 0.1, tipo), await rodar(prazo, tipo), await rodar(prazo + 1, tipo)], [0, 1, 0], tipo);
 });
 
 // Uma conta com uma campanha rodando. "noMeio" acontece com a resposta da Meta a caminho: antes da lista chegar, ou só no fim, ao ler o nome da conta.

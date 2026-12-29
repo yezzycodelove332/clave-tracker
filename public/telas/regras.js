@@ -54,7 +54,7 @@ export async function telaRegras() {
       r.regras.length ? el('section', { class: 'painel' }, el('div', { class: 'quadro-topo' }, el('h2', {}, 'Suas regras')), el('ul', { class: 'linhas' }, r.regras.map(linha))) : null,
       el('section', { class: 'painel' }, el('div', { class: 'quadro-topo' }, el('h2', {}, 'Começar por um modelo')), el('div', { class: 'modelos' }, MODELOS.map(([nome, texto, regra]) => el('button', { type: 'button', onclick: () => editar({ nome, modo: 'avisar', dash_id: est.dash === 'geral' || est.dash === 'sem' ? null : est.dash, regra }, r.metricas) }, el('b', {}, nome), el('span', { class: 'fraco' }, texto)))),
         el('p', { class: 'nota fraco' }, 'Os valores são só exemplo: troque pelos seus antes de salvar.')),
-      r.registros.length ? el('section', { class: 'painel' }, el('div', { class: 'quadro-topo' }, el('h2', {}, 'O que já aconteceu')), tabela(['Quando', ['Onde', 'esq texto-longo'], ['O que foi feito', 'esq texto-longo'], 'Quem'], r.registros.map((g) => [horaCerta(g.em), g.nome ?? g.objeto_id, [g.texto, g.certo ? '' : 'perda'], g.regra_id ? g.regra ?? 'Regra apagada' : 'Você']))) : null].filter(Boolean));
+      r.registros.length ? el('section', { class: 'painel' }, el('div', { class: 'quadro-topo' }, el('h2', {}, 'O que já aconteceu')), tabela(['Quando', ['Onde', 'esq texto-longo'], ['O que foi feito', 'esq texto-longo'], 'Quem'], r.registros.map((g) => [horaCerta(g.em), g.nome ?? g.objeto_id, [g.texto, g.certo ? '' : 'perda'], g.regra ?? 'Regra apagada']))) : null].filter(Boolean));
   };
 }
 

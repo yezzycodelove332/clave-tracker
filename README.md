@@ -29,7 +29,7 @@ Prefere fazer à mão? Siga o [INSTALAR.md](INSTALAR.md).
 ## O que tem
 
 - **Resumo:** lucro, ROAS, CPA, funil, vendas por hora, por produto e por pagamento. Você monta a tela do seu jeito.
-- **Campanhas:** contas, campanhas, conjuntos e anúncios com as métricas. Liga, desliga e muda orçamento dali mesmo. Conta em dólar aparece em real.
+- **Campanhas:** contas, campanhas, conjuntos e anúncios com as métricas. Liga, desliga e muda orçamento e lance dali mesmo. Conta em dólar aparece em real.
 - **Uma dashboard por oferta**, cada uma com as contas, o checkout, a página e o pixel dela, e uma geral que soma tudo.
 - **Vendas, UTMs e relatórios:** de que anúncio veio cada venda, com planilha para baixar.
 - **Pixel pelo servidor:** manda visita, ida ao checkout e compra para a Meta, com os dados do comprador cifrados. Começa em ensaio, sem enviar nada.
@@ -43,7 +43,7 @@ Prefere fazer à mão? Siga o [INSTALAR.md](INSTALAR.md).
 
 ## Quanto custa
 
-Nada. O plano grátis da Cloudflare tem limite por dia; quem passa dele fica parado até as 21h, sem cobrança. Pelas nossas contas, cabem umas 8 mil visitas por dia: veja [o que cabe](INSTALAR.md#o-que-cabe-no-plano-grátis).
+Nada. O plano grátis da Cloudflare tem limite por dia; quem passa dele fica parado até as 21h, sem cobrança. Pelas nossas contas, cabem umas 7 mil visitas por dia: veja [o que cabe](INSTALAR.md#o-que-cabe-no-plano-grátis).
 
 ## Bom saber antes
 

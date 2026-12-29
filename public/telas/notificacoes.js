@@ -54,7 +54,7 @@ export async function telaNotificacoes() {
       // Com o navegador recém-aberto, o serviço de avisos dele pode ainda não estar pronto: tenta mais uma vez.
       const s = await inscrever().catch(() => new Promise((ok) => setTimeout(ok, 2500)).then(inscrever))
         .catch(() => { throw new Error('O serviço de avisos deste navegador não respondeu. Tente de novo em um minuto.'); });
-      await api('aparelhos', { endereco: s.endpoint, nome: nomeDoAparelho() });
+      await api('aparelhos', { endereco: s.endpoint, chaves: s.toJSON?.().keys, nome: nomeDoAparelho() });
       recado('Pronto. Este aparelho vai receber os avisos.');
       await app.abrir({ sozinho: true });
     });

@@ -187,6 +187,11 @@ body:not(.menu-fixo) .lateral:is(:hover, :has(:focus-visible)) { box-shadow: 24p
 .conteudo { min-width: 0; width: 100%; max-width: 1760px; margin: 0 auto; padding: 18px 26px 64px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--vao); align-content: start; }
 .titulo { display: flex; align-items: center; gap: 4px; min-height: 38px; }
 .titulo h1 { margin-right: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.premio { margin-left: auto; flex: none; display: grid; grid-template-columns: auto auto; align-items: center; gap: 5px 11px; min-width: 292px; padding: 7px 14px 9px 12px; background: var(--painel); border-radius: 13px; }
+.premio > svg { grid-row: span 2; width: 22px; height: 22px; color: var(--claro); }
+.premio p { display: flex; align-items: baseline; gap: 6px; font-size: 13px; line-height: 1.3; white-space: nowrap; } .premio b { font-size: 14px; font-weight: 600; } .premio em { margin-left: auto; padding-left: 8px; font-style: normal; font-weight: 600; } .premio .dica { align-self: center; white-space: normal; }
+.premio .trilho { height: 5px; } .premio .trilho i { min-width: 5px; transition: width .9s var(--suave); }
+.premio + .acoes-tela { margin-left: 6px; }
 .acoes-tela { margin-left: auto; flex: none; display: flex; align-items: center; gap: 6px; }
 .icone path + path { visibility: hidden; }
 #olho svg + svg { display: none; }
@@ -381,7 +386,7 @@ main > .duas-colunas { gap: var(--vao); }
 .aba-limpa { flex: none; display: flex; align-items: center; gap: 4px; min-height: 26px; margin-right: 10px; padding: 2px 6px 2px 11px; border: 0; border-radius: 99px; background: var(--degrade); color: #fff; font-size: 12.5px; font-weight: 600; white-space: nowrap; animation: brota .22s var(--suave); } .aba-limpa svg { width: 14px !important; height: 14px !important; stroke-width: 2.4 !important; }
 .ferramentas, .acoes-marcadas { display: flex; align-items: center; gap: 4px; } .ferramentas { margin: 0 -6px 0 -8px; } .acoes-marcadas:empty { display: none; }
 .pino { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: 0 -6px 0 -4px; padding: 0; background: none; border: 0; color: var(--claro); } .pino svg { width: 16px; height: 16px; fill: currentColor; }
-.antes-depois { display: grid; max-height: 260px; overflow-y: auto; border-radius: 12px; background: var(--fundo); padding: 4px 14px; } .antes-depois li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto minmax(76px, auto); align-items: center; gap: 8px; padding: 9px 0; border-top: var(--borda); } .antes-depois li:first-child { border-top: 0; } .antes-depois li > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .antes-depois svg { width: 15px !important; color: var(--apagado); } .antes-depois b { text-align: right; }
+.antes-depois { display: grid; max-height: 260px; overflow-y: auto; border-radius: 12px; background: var(--fundo); padding: 4px 14px; } .antes-depois li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto minmax(76px, auto); align-items: center; gap: 8px; padding: 9px 0; border-top: var(--borda); } .antes-depois li:first-child { border-top: 0; } .antes-depois li > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .antes-depois svg { width: 15px !important; color: var(--apagado); } .antes-depois b { text-align: right; } .antes-depois b small { display: block; font-weight: 400; }
 .com-cor { display: flex; align-items: center; gap: 9px; } .com-cor i { flex: none; width: 10px; height: 10px; border-radius: 99px; } .com-cor span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(300px, 36vw); } .comparacao .legenda span { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cabeca { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
 .cabeca input[type="search"] { margin-left: auto; width: min(250px, 100%); }
@@ -499,7 +504,7 @@ td .duas small { overflow: hidden; text-overflow: ellipsis; }
 @keyframes da-esquerda { from { transform: translateX(-100%); } } @keyframes acha { 30% { box-shadow: 0 0 0 5px rgb(168 85 247 / .75); } }
 
 /* Botão do olho: some com dinheiro e números, para gravar tela sem mostrar a operação */
-.escondido :is(.cartao dd, .numeros dd, .oferta b, .oferta dd, .progresso b, .progresso p span + b ~ span, td:not(:first-child, .esq), .etapa span, .rosca text, .evolucao text, .leitura, .barras b, .colunas b) { filter: blur(7px); user-select: none; }
+.escondido :is(.premio b, .premio em, .cartao dd, .numeros dd, .oferta b, .oferta dd, .progresso b, .progresso p span + b ~ span, td:not(:first-child, .esq), .etapa span, .rosca text, .evolucao text, .leitura, .barras b, .colunas b) { filter: blur(7px); user-select: none; }
 
 /* Movimento: tudo que se aperta cede um pouco, e o que chega entra suave */
 .botao, .icone, .aba-nome, .aba-limpa, .pilulas button, .troca, .editavel, .filtro, .data, .horas button, .atalhos button, .modelos button, .plataformas button, .opcoes label, .oferta, .chavinha, .arvore a, .arvore button, .menu-pe a, .menu-pe button, .fixar, .flutua [role="menuitem"], input, select, textarea {
@@ -588,6 +593,7 @@ main.entra .barras i { transform-origin: left; animation: estica .7s .12s var(--
   h1 { font: 600 22px/1.25 Inter, sans-serif; letter-spacing: -.02em; } h1 small { display: none; } .titulo { min-height: 44px; padding-left: 4px; }
   .titulo:has(~ #barra:not([hidden])) { margin-bottom: calc(-1 * var(--vao)); padding: 12px 8px 0 18px; background: var(--painel); border-radius: var(--raio) var(--raio) 0 0; } .titulo:has(~ #barra:not([hidden])) ~ #barra { border-radius: 0 0 var(--raio) var(--raio); }
   #avisos { order: 1; } main { order: 2; }
+  .premio { grid-template-columns: auto minmax(0, 1fr); min-width: 0; margin: 0; padding: 11px 18px 13px 16px; border-radius: var(--raio); }
   .resumo h2 { display: none; } .resumo-topo { gap: 10px; margin: 0 18px; padding: 2px 0 16px; } .resumo-topo span { margin: 0 auto 0 0; }
   .filtros { align-items: end; gap: 12px 10px; padding: 16px 18px 18px; } .filtros > label { flex: 1 1 40%; min-width: 0; } .filtros > label:first-child { flex: 1 1 50%; } .filtros:not(.abertos) > [data-filtro] { display: none; } .datas .data { width: 100%; }
 

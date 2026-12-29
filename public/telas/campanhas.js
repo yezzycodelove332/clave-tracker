@@ -8,10 +8,10 @@ import { soSemAnuncio } from './vendas.js';
 export const COLUNAS = {
   orcamento: ['Orçamento', reais, 'Orçamento por dia, em real. Toque para mudar.'], vendas: ['Vendas', num, null, 1], cpa: ['CPA', reais, 'Gasto dividido pelas vendas', 1], custo: ['Gastos', reais], receita: ['Faturamento', reais, 'Líquido que cai para você', 1],
   lucro: ['Lucro', reais, null, 1], roas: ['ROAS', vezes, 'Faturamento dividido pelo gasto', 1], margem: ['Margem', pct, 'Lucro dividido pelo faturamento', 1], roi: ['ROI', pct, 'Lucro dividido pelo gasto', 1], ic: ['IC', num, 'Pessoas que foram ao checkout. Conta na hora, pelo código na sua página; sem ele, vale o da Meta'], custo_ic: ['Custo por IC', reais],
-  ic_meta: ['IC pela Meta', num, 'Os ICs que a Meta já ligou ao anúncio. Ela demora e não reconhece todo mundo'], ic_venda: ['IC para venda', pct, null, 1], visitas: ['Visitas', num, 'Cliques que abriram a página. Conta na hora, pelo código na sua página; sem ele, vale o da Meta'], visitas_meta: ['Visitas pela Meta', num, 'As visitas que a Meta já ligou ao anúncio. Ela demora e não reconhece todo mundo'], visita_venda: ['Visita para venda', pct, null, 1], cliques: ['Cliques', num], cpc: ['CPC', reais], ctr: ['CTR', (v) => pct(v, 2)],
+  ic_meta: ['IC pela Meta', num, 'Os ICs que a Meta já ligou ao anúncio. Ela demora e não reconhece todo mundo'], ic_venda: ['IC para venda', pct, null, 1], visitas: ['Visitas', num, 'Cliques que abriram a página, pela Meta. Chega uns 20 minutos depois'], visitas_pagina: ['Visitas na página', num, 'Cliques que abriram a página, contados na hora pelo código que está nela'], visita_venda: ['Visita para venda', pct, null, 1], cliques: ['Cliques', num], cpc: ['CPC', reais], ctr: ['CTR', (v) => pct(v, 2)],
   cpm: ['CPM', reais], impressoes: ['Impressões', num], gancho: ['Gancho', pct, 'Viu 3 segundos do vídeo, sobre as impressões'], segura: ['Viu 75%', pct, 'Viu 75% do vídeo, sobre as impressões'], corpo: ['Conv. body', (v) => pct(v, 2), 'Vendas divididas por quem viu 75% do vídeo: mostra se o body vende', 1], pendentes: ['Pendentes', num, 'Pedidos gerados e não pagos', 1], ticket: ['ARPU', reais, 'Faturamento por venda', 1], lance: ['Lance', null, 'Lance do conjunto, em real. Toque para mudar.'],
 };
-const deAntes = (k) => (k === 'ic_pagina' ? 'ic_meta' : k); // o IC já é o da página: quem tinha escolhido os dois para comparar continua vendo os dois
+const deAntes = (k) => ({ ic_pagina: 'ic_meta', visitas_meta: 'visitas_pagina' }[k] ?? k); // o IC é o da página e a visita é a da Meta: quem tinha escolhido os dois para comparar continua vendo os dois
 const PADRAO = ['orcamento', 'vendas', 'cpa', 'custo', 'receita', 'lucro', 'roas', 'ic', 'custo_ic', 'gancho', 'corpo', 'ctr', 'cpc'];
 const ICONE = { conta: 'caixa', campanha: 'pasta', conjunto: 'grades', anuncio: 'telinha' };
 const noCelular = () => matchMedia('(max-width: 760px)').matches;
@@ -118,7 +118,7 @@ function soPorCampanha() {
 }
 
 const somar = (lista) => {
-  const s = Object.fromEntries(['custo', 'receita', 'vendas', 'ic', 'visitas', 'cliques', 'impressoes', 'pendentes', 'ic_meta', 'visitas_meta', 'video_3s', 'video_75'].map((k) => [k, lista.some((l) => !nada(l[k])) ? lista.reduce((t, l) => t + Number(l[k] ?? 0), 0) : null]));
+  const s = Object.fromEntries(['custo', 'receita', 'vendas', 'ic', 'visitas', 'cliques', 'impressoes', 'pendentes', 'ic_meta', 'visitas_pagina', 'video_3s', 'video_75'].map((k) => [k, lista.some((l) => !nada(l[k])) ? lista.reduce((t, l) => t + Number(l[k] ?? 0), 0) : null]));
   const div = (a, b) => (nada(a) || !b ? null : a / b);
   const lucro = nada(s.receita) ? null : s.receita - s.custo;
   // Falta o de alguma (fica nos conjuntos)? Uma soma pela metade enganaria.
@@ -129,8 +129,10 @@ const tomDe = (k, valor) => (nada(valor) ? '' : ['lucro', 'margem', 'roi'].inclu
 
 const numerosDe = (t) => [tijolo('Gastos', reais(t.custo ?? 0)), tijolo('Faturamento', reais(t.receita)), tijolo('Lucro', reais(t.lucro), sinal(t.lucro)), tijolo('ROAS', vezes(t.roas), tomDe('roas', t.roas)), tijolo('Vendas', num(t.vendas)), tijolo('CPA', reais(t.cpa))];
 
+// Logo depois de mudar o orçamento, a Meta deixa a campanha "processando" por um tempo. Ligada, ela continua entre as ativas.
+const rodando = (l) => l.situacao === 'ACTIVE' || Boolean(l.ligado && l.situacao === 'IN_PROCESS');
 // O que passa na busca e na situação, já na ordem.
-const naTela = (linhas) => linhas.filter((l) => (!v.so || aMarca(l)) && nomeDe(l).toLowerCase().includes(v.busca.trim().toLowerCase()) && (v.nivel === 'conta' || v.estado === 'todas' || (v.estado === 'ativas' ? l.situacao === 'ACTIVE' : !l.ligado)))
+const naTela = (linhas) => linhas.filter((l) => (!v.so || aMarca(l)) && nomeDe(l).toLowerCase().includes(v.busca.trim().toLowerCase()) && (v.nivel === 'conta' || v.estado === 'todas' || (v.estado === 'ativas' ? rodando(l) : !l.ligado)))
   .sort((a, b) => { const [x, z] = [a[v.ordem], b[v.ordem]]; return fixas.has(b.id) - fixas.has(a.id) || lugar(a) - lugar(b) || (nada(x) || nada(z) ? nada(x) - nada(z) : (x - z) * (v.desce ? -1 : 1)); });
 const rotulo = (x) => (x.getAttribute('aria-label') ?? x.textContent).replace(/^(Pausar|Ligar) | [↓↑]$/g, '');
 function desenharTabela(caixa, linhas, geral, deCima = false) {
@@ -151,6 +153,8 @@ function desenharTabela(caixa, linhas, geral, deCima = false) {
   if (!lista.length) return caixa.replaceChildren(el('p', { class: 'vazio' }, termo ? 'Nada com esse nome.' : v.estado === 'pausadas' ? 'Nada pausado por aqui.' : dono() ? (v.estado === 'ativas' ? 'Nada rodando aqui dentro.' : 'Nada aqui dentro.') : 'Sem gasto nem venda neste período, e nada ligado.'));
 
   const visiveis = colunas.filter((k) => !(k === 'orcamento' && ['anuncio', 'conta'].includes(v.nivel)) && !(k === 'lance' && v.nivel !== 'conjunto'));
+  // Conjunto com lance (bid cap) mostra o lance mesmo que a coluna não tenha sido escolhida.
+  if (v.nivel === 'conjunto' && !visiveis.includes('lance') && lista.some((l) => l.lance_original)) visiveis.splice(visiveis.indexOf('orcamento') + 1, 0, 'lance');
   const proximo = { conta: 'campanha', campanha: 'conjunto', conjunto: 'anuncio' }[v.nivel];
   const entrar = (l) => {
     v.marcas[v.nivel].clear();
@@ -205,10 +209,10 @@ function desenharTabela(caixa, linhas, geral, deCima = false) {
 function acoesDas(marcadas, redesenhar) {
   const [um, varios] = UM[v.nivel];
   const presas = marcadas.every((l) => fixas.has(l.id));
-  const comValor = marcadas.filter((l) => l.orcamento && l.cambio);
+  const com = (k) => marcadas.filter((l) => l[k] && l.cambio);
   const mais = el('button', { class: 'botao mais-acoes', type: 'button', title: 'Mais ações', 'aria-label': 'Mais ações', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => menu(mais, [
     marcadas.length > 1 ? { nome: 'Comparar no gráfico', icone: 'grafico', fazer: () => comparar(marcadas) } : { nome: 'Ver evolução', icone: 'grafico', fazer: () => evolucaoDe(marcadas[0]) },
-    comValor.length ? { nome: 'Alterar orçamento', icone: 'lapis', fazer: () => orcamentoDeVarias(marcadas, comValor, redesenhar) } : null,
+    ...Object.entries(VALORES).map(([k, [nome]]) => (com(k).length ? { nome: `Alterar ${nome}`, icone: 'lapis', fazer: () => valorDeVarias(marcadas, com(k), k, redesenhar) } : null)),
     { nome: presas ? 'Soltar do alto' : 'Fixar no alto', icone: 'pino', fazer: () => { fixar(marcadas, !presas); redesenhar(true); } },
     { nome: v.so ? 'Mostrar todas' : 'Mostrar só as marcadas', icone: 'filtrar', fazer: () => { v.so = !v.so; redesenhar(true); } },
     { nome: marcadas.length > 1 ? 'Copiar IDs' : 'Copiar ID', icone: 'copiar', fazer: () => copiar(marcadas.map((l) => l.id).join('\n')) }]) }, el('span', { class: 'so-celular' }, 'Mais'), icone('abaixo'));
@@ -225,7 +229,7 @@ const folgar = (t) => matchMedia('(max-width: 760px)').matches && requestAnimati
 // Na primeira vez, pede para destrancar. Depois disso a chavinha age na hora e dá para desfazer.
 async function liberada() {
   if (est.inicio.acoes) return true;
-  const sim = await confirmar('Liberar mudanças pela Clave Tracker?', ['Ligar, pausar e mudar orçamento aqui muda a campanha de verdade na Meta.', 'Você libera uma vez só. Dá para trancar de novo na tela Regras.'], 'Liberar e continuar');
+  const sim = await confirmar('Liberar mudanças pela Clave Tracker?', ['Ligar, pausar e mudar orçamento ou lance aqui muda a campanha de verdade na Meta.', 'Você libera uma vez só. Dá para trancar de novo na tela Regras.'], 'Liberar e continuar');
   if (sim) { await api('acoes', { ligar: true }); est.inicio.acoes = true; }
   return sim;
 }
@@ -254,6 +258,9 @@ async function varias(lista, tipo, depois) {
 
 // Você vê e digita em real. Na conta em dólar, a caixa mostra quanto vai para a Meta.
 const MOEDA = { USD: 'o dólar', EUR: 'o euro' };
+// nome, plural, como a caixa chama. O lance é pequeno: um centavo faz diferença. No orçamento, a porcentagem arredonda para real inteiro.
+const VALORES = { orcamento: ['orçamento', 'orçamentos', 'Orçamento por dia', 100], lance: ['lance', 'lances', 'Lance', 1] };
+const comPct = (l, k, p) => { const passo = VALORES[k][3]; return Math.round(l[k] * (1 + p / 100) / passo) * passo; };
 function botaoDeValor(l, k, depois) {
   const original = l[k + '_original'];
   if (!l[k]) return el('span', { class: 'fraco' }, original ? naMoeda(original, l.moeda) : k === 'lance' ? '–' : { campanha: 'nos conjuntos', conjunto: 'na campanha' }[v.nivel] ?? '–');
@@ -271,8 +278,8 @@ function botaoDeValor(l, k, depois) {
     };
     entrada.addEventListener('input', ver);
     ver();
-    const f = el('form', { class: 'linha-editor' }, el('p', {}, el('b', {}, k === 'lance' ? 'Lance' : 'Orçamento por dia'), el('span', { class: 'fraco' }, ` hoje ${reais(l[k])}`)), el('div', { class: 'linha-form' }, entrada, previa), convertido,
-      el('div', { class: 'atalhos' }, [-30, -20, -10, 10, 20, 30, 50].map((x) => el('button', { type: 'button', onclick: () => { entrada.value = semCentavos(Math.round(l[k] * (1 + x / 100) / 100) * 100); ver(); } }, `${x > 0 ? '+' : '−'}${Math.abs(x)}%`))),
+    const f = el('form', { class: 'linha-editor' }, el('p', {}, el('b', {}, VALORES[k][2]), el('span', { class: 'fraco' }, ` hoje ${reais(l[k])}`)), el('div', { class: 'linha-form' }, entrada, previa), convertido,
+      el('div', { class: 'atalhos' }, [-30, -20, -10, 10, 20, 30, 50].map((x) => el('button', { type: 'button', onclick: () => { entrada.value = semCentavos(comPct(l, k, x)); ver(); } }, `${x > 0 ? '+' : '−'}${Math.abs(x)}%`))),
       el('button', { class: 'botao forte', type: 'submit' }, 'Salvar na Meta'));
     const fechar = menu(b, [f]);
     entrada.select();
@@ -291,37 +298,38 @@ function botaoDeValor(l, k, depois) {
   return b;
 }
 
-// Muda o orçamento de todas as marcadas de uma vez, mostrando antes como cada uma vai ficar.
-function orcamentoDeVarias(marcadas, lista, depois) {
+// Muda o orçamento ou o lance (k) de todos os marcados de uma vez, mostrando antes como cada um vai ficar.
+function valorDeVarias(marcadas, lista, k, depois) {
+  const [nome, muitos, titulo] = VALORES[k];
   const [um, varios] = UM[v.nivel];
   const fora = marcadas.length - lista.length;
-  janela(`Alterar orçamento de ${plural(lista.length, um, varios)}`, ({ d, desenhar }) => {
+  janela(`Alterar ${nome} de ${plural(lista.length, um, varios)}`, ({ d, desenhar }) => {
     let modo = 'pct';
     const entrada = el('input', { type: 'text', inputmode: 'decimal', value: '20', required: true });
     const nomes = el('ul', { class: 'antes-depois' });
     const novo = (l) => {
       if (modo === 'igual') return emCentavos(entrada.value);
       const p = Number(entrada.value.replace(/[%\s+]/g, '').replace('−', '-').replace(',', '.'));
-      return entrada.value.trim() && Number.isFinite(p) ? Math.round(l.orcamento * (1 + p / 100) / 100) * 100 : null;
+      return entrada.value.trim() && Number.isFinite(p) ? comPct(l, k, p) : null;
     };
-    const ver = () => nomes.replaceChildren(...lista.map((l) => { const n = novo(l); return el('li', {}, el('span', { title: nomeDe(l) }, nomeDe(l)), el('span', { class: 'fraco' }, reais(l.orcamento)), icone('avancar'), el('b', { class: n > 0 ? sinal(n - l.orcamento) : '' }, n > 0 ? reais(n) : '–')); }));
+    const ver = () => nomes.replaceChildren(...lista.map((l) => { const n = novo(l); return el('li', {}, el('span', { title: nomeDe(l) }, nomeDe(l)), el('span', { class: 'fraco' }, reais(l[k])), icone('avancar'), el('b', { class: n > 0 ? sinal(n - l[k]) : '' }, n > 0 ? reais(n) : '–', n > 0 && l.moeda !== 'BRL' ? el('small', { class: 'fraco' }, naMoeda(n === l[k] ? l[k + '_original'] : n / l.cambio, l.moeda)) : null)); }));
     entrada.addEventListener('input', ver);
     const salvar = el('button', { class: 'botao forte', type: 'submit' }, 'Salvar na Meta');
     const montar = () => desenhar(el('form', { class: 'formulario', onsubmit: async (ev) => {
       ev.preventDefault();
-      const alvo = lista.map((l) => [l, novo(l), l.orcamento_original]).filter(([l, n]) => n !== l.orcamento);
+      const alvo = lista.map((l) => [l, novo(l), l[k + '_original']]).filter(([l, n]) => n !== l[k]);
       if (!alvo.length || alvo.some(([, n]) => !(n > 0))) return recado(alvo.length ? 'Diga o novo valor.' : 'Os valores já são esses.', true);
       if (!(await liberada())) return undefined;
       const feitas = [];
       salvar.disabled = true;
-      for (const [i, [l, n, original]] of alvo.entries()) { salvar.textContent = `Salvando ${i + 1} de ${alvo.length}…`; try { if (await mudar(l, { tipo: 'orcamento', reais: n }, { calado: true })) feitas.push([l, original]); } catch (e) { recado(`${nomeDe(l)}: ${e.message}`, true); } }
+      for (const [i, [l, n, original]] of alvo.entries()) { salvar.textContent = `Salvando ${i + 1} de ${alvo.length}…`; try { if (await mudar(l, { tipo: k, reais: n }, { calado: true })) feitas.push([l, original]); } catch (e) { recado(`${nomeDe(l)}: ${e.message}`, true); } }
       d.close();
-      if (feitas.length) recado(`${plural(feitas.length, 'orçamento mudado', 'orçamentos mudados')}.`, false, async () => { try { for (const [l, original] of feitas) await mudar(l, { tipo: 'orcamento', original }, { calado: true }); recado('Desfeito.'); } catch (e) { recado(e.message, true); } app.abrir({ sozinho: true }); });
+      if (feitas.length) recado(`${plural(feitas.length, `${nome} mudado`, `${muitos} mudados`)}.`, false, async () => { try { for (const [l, original] of feitas) await mudar(l, { tipo: k, original }, { calado: true }); recado('Desfeito.'); } catch (e) { recado(e.message, true); } app.abrir({ sozinho: true }); });
       return depois();
-    } }, pilulas('Como mudar', [['pct', 'Em porcentagem'], ['igual', 'Mesmo valor para todas']], modo, (m) => { modo = m; entrada.value = m === 'pct' ? '20' : semCentavos(lista[0].orcamento); montar(); entrada.select(); }),
-    campo(modo === 'pct' ? 'Quanto mudar (%)' : 'Orçamento por dia de cada uma (R$)', entrada, modo === 'pct' ? 'Para diminuir, use o sinal de menos.' : null),
+    } }, pilulas('Como mudar', [['pct', 'Em porcentagem'], ['igual', v.nivel === 'conjunto' ? 'Mesmo valor para todos' : 'Mesmo valor para todas']], modo, (m) => { modo = m; entrada.value = m === 'pct' ? '20' : semCentavos(lista[0][k]); montar(); entrada.select(); }),
+    campo(modo === 'pct' ? 'Quanto mudar (%)' : `${titulo} de cada ${v.nivel === 'conjunto' ? 'um' : 'uma'} (R$)`, entrada, modo === 'pct' ? 'Para diminuir, use o sinal de menos.' : null),
     modo === 'pct' ? el('div', { class: 'atalhos' }, [-30, -20, -10, 10, 20, 30, 50].map((x) => el('button', { type: 'button', onclick: () => { entrada.value = String(x); ver(); } }, `${x > 0 ? '+' : '−'}${Math.abs(x)}%`))) : null, nomes,
-    fora ? el('p', { class: 'fraco' }, `${plural(fora, 'marcada fica', 'marcadas ficam')} de fora: o orçamento dela${fora > 1 ? 's' : ''} está em outro nível.`) : null,
+    fora ? el('p', { class: 'fraco' }, k === 'lance' ? `${plural(fora, 'marcado fica', 'marcados ficam')} de fora: não ${fora > 1 ? 'têm' : 'tem'} lance.` : `${plural(fora, 'fica', 'ficam')} de fora: o orçamento está em outro nível.`) : null,
     el('footer', {}, el('button', { class: 'botao', type: 'button', onclick: () => d.close() }, 'Cancelar'), salvar)));
     montar(); ver();
   });

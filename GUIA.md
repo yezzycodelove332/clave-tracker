@@ -7,7 +7,7 @@ O painel abre no endereço que o instalador mostrou, no celular ou no computador
 | Tela | Para que serve |
 |---|---|
 | Resumo | O resultado do dia ou do período: lucro, ROAS, CPA, funil, vendas por hora, por produto e por pagamento. Na Geral, também cada oferta lado a lado e o histórico por mês |
-| Campanhas | Contas, campanhas, conjuntos e anúncios com as métricas. Liga, desliga e muda orçamento, de uma ou de várias. Tudo em real: na conta em dólar, a conversão é feita na hora de enviar |
+| Campanhas | Contas, campanhas, conjuntos e anúncios com as métricas. Liga, desliga e muda orçamento e lance, de uma ou de várias. Tudo em real: na conta em dólar, a conversão é feita na hora de enviar |
 | Vendas | Todos os pedidos, de qual anúncio vieram e o que foi para o pixel. Dá para corrigir a origem na mão |
 | UTMs | Resultado por campanha, conjunto, anúncio e posicionamento |
 | Relatórios | O mesmo resultado dividido por dia, hora, produto, pagamento e outros. Baixa em planilha |
@@ -27,9 +27,11 @@ Cada venda entra em uma dashboard nesta ordem: a do webhook por onde chegou, a d
 - **Menu do computador:** fica fino e abre quando o mouse encosta. A bolinha no alto dele prende o menu aberto.
 - **Montar o Resumo:** clique no lápis. Arraste para mudar de lugar, puxe o canto de baixo para alargar, use o × para tirar e pegue o que quiser em Métricas disponíveis. Só vale depois de Salvar. O computador e o celular têm arrumações separadas; no celular, o lápis abre uma lista.
 - **Marcar em Campanhas:** clique na linha. A aba mostra quantas estão marcadas, e o × ali desmarca. Com uma campanha marcada, a aba Anúncios mostra só os dela, e o botão roxo abre no Gerenciador da Meta.
-- **Setinha ao lado de Pausar:** comparar as marcadas no gráfico, mudar o orçamento de várias, fixar no alto, mostrar só as marcadas e copiar os IDs.
+- **Setinha ao lado de Pausar:** comparar as marcadas no gráfico, mudar o orçamento ou o lance (bid cap) de várias, fixar no alto, mostrar só as marcadas e copiar os IDs.
 - **Colunas:** o botão dos dois risquinhos, em Campanhas e em Relatórios, abre a lista. Marque as que quer e arraste para mudar a ordem.
-- **Atualizar:** o painel busca números novos sozinho quando você abre ou troca de tela. Para pedir na hora, clique em Atualizar ou toque no botão da tela em que você já está.
+- **Atualizar:** os números mudam quando você clica em Atualizar ou toca no botão da tela em que você já está. Trocar de tela mostra os últimos guardados.
+- **Orçamento e lance:** valem como você digitou, sem limite do painel: confira antes de salvar. Dá para desfazer logo depois. Só a regra automática fica em até 5 vezes o valor atual por mudança.
+- **Total faturado:** a barra no alto soma tudo o que você já faturou, líquido, em todas as ofertas, a caminho de R$ 1 milhão. No celular, fica no Resumo.
 - **Mais espaço para a lista:** a seta no alto de Campanhas esconde os filtros.
 
 ## Como as contas são feitas
@@ -37,7 +39,7 @@ Cada venda entra em uma dashboard nesta ordem: a do webhook por onde chegou, a d
 - **Líquido** é o que o checkout diz que você recebe, menos o imposto, as taxas e o custo do produto que você cadastrou.
 - **Custo do anúncio** é o gasto mais o imposto da conta de anúncio.
 - **Lucro** = líquido − custo do anúncio − despesas. **ROAS** = líquido ÷ custo do anúncio. **CPA** = custo do anúncio ÷ vendas aprovadas.
-- **Visita** é um clique no anúncio que abriu a sua página, e **IC** é uma pessoa que foi ao checkout, contados pelo script da página. Os números da Meta ficam nas colunas "Visitas pela Meta" e "IC pela Meta", e são os usados nos dias em que a página ainda não tinha o script.
+- **Cliques** e **Visitas** são os números da Meta, e a visita chega uns 20 minutos depois. **IC** é uma pessoa que foi ao checkout, contada na hora pelo script da página. Para comparar, há as colunas "Visitas na página" (pelo script) e "IC pela Meta".
 - **Gancho** é quem viu 3 segundos do vídeo entre as vezes que ele apareceu. **Conversão de body** = vendas ÷ quem viu 75% do vídeo.
 - A venda conta no dia em que o pedido foi feito, no horário de Brasília. Pix gerado e não pago fica em pendentes.
 - Dólar vira real pela cotação oficial do dia. Outro rastreador pode usar outra cotação e dar alguns centavos de diferença.

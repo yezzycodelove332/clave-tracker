@@ -39,18 +39,18 @@ Um programa só na Cloudflare (Worker) atende tudo: os arquivos do painel, a API
 - Dinheiro em centavos de real; porcentagem em fração; dia e hora fixos em UTC−3. A venda conta no dia em que o pedido foi criado.
 - Líquido da venda = o que o checkout diz que a pessoa recebe, menos imposto, taxas e custo do produto. Custo do anúncio = gasto + imposto da conta de anúncio.
 - Lucro = líquido − custo do anúncio − despesas. Margem = lucro ÷ líquido. ROAS = líquido ÷ custo do anúncio. CPA = custo do anúncio ÷ aprovadas. ARPU = líquido ÷ aprovadas.
-- Funil: os cliques no link vêm da Meta; visita e IC, da página. A escolha é em um lugar só, `anuncios()` em `src/painel.js`, por campanha e por dia: vale o número da Meta quando ela viu mais que o dobro do nosso (mais 2), sinal de que o script não estava na página o dia todo, e antes do primeiro dia dele. O dela fica em `visitas_meta` e `ic_meta`. Pendentes incluem expiradas.
+- Funil: cliques no link e visitas vêm da Meta; o IC, da página. A escolha do IC é em um lugar só, `anuncios()` em `src/painel.js`, por campanha e por dia: vale o número da Meta quando ela viu mais que o dobro do nosso (mais 2), sinal de que o script não estava na página o dia todo, e antes do primeiro dia dele. As outras contas ficam em `visitas_pagina`, em que o mesmo clique vale uma vez só, e `ic_meta`. Pendentes incluem expiradas.
 - Visita = um clique no anúncio que abriu a página (`eventos.clique`): recarregar ou voltar não soma. IC = pessoa que foi ao checkout, uma vez por dia e anúncio.
 - Conversão de body (`corpo`) = vendas ÷ quem viu 75% do vídeo. O total divide as somas.
 - Order bump que chega como pedido separado soma dinheiro, mas é uma compra só (`grupo`).
 - Upsell que chega como pedido novo, sem dizer de qual compra saiu: entra no mesmo `grupo` quando é a mesma pessoa (código do e-mail ou telefone em `vendas.comprador`, apagado depois de 3 dias), na mesma plataforma, outro produto, até 2 horas depois de pagar a primeira. Outro nome, outra campanha ou outra dashboard não junta. Sem origem própria, herda a da compra principal.
 - Venda sem anúncio: em Vendas, "Sem anúncio", dá para ver a UTM e ligar a uma campanha, conjunto ou anúncio, escolhendo ou colando o ID. Dia importado já dividido por campanha não aceita, porque contaria duas vezes.
 - Botão Atualizar: lê o gasto de todas as contas ao mesmo tempo e libera; campanhas e gasto por hora terminam por trás. Tocar no botão da tela em que você já está faz o mesmo.
-- Chegar numa tela de números também lê a Meta (`renovar`, em `public/app.js`): o guardado aparece na hora e troca quando ela responde. O servidor pula o que é novo (`NA_TROCA`, em `src/tarefas.js`), e nem o clique relê o que acabou de ser lido (`PISO`): cliques seguidos batem no limite da Meta, e aí ela não responde por uns minutos.
+- Os números só mudam quando a pessoa clica em Atualizar ou toca na tela em que já está. Trocar de tela mostra o que está guardado e não lê a Meta. Por trás, a rotina do servidor lê a Meta nos prazos de `PRAZOS`, em `src/tarefas.js`. Nem o clique relê o que acabou de ser lido (`PISO`): cliques seguidos batem no limite da Meta, e aí ela não responde por uns minutos.
 - Avisos por dashboard (`dashboards`, nas preferências de `src/avisar.js`): nulo é todas, com as que ainda vão ser criadas. Um aviso por venda, sempre.
 - Aviso fechado no × some por 30 dias naquele aparelho; o que é problema volta no dia seguinte.
 - Dólar: cotação oficial do Banco Central. Ele recusa pedido que sai da Cloudflare, então lá ela vem pela BrasilAPI, e a de hoje pelo Banco Central Europeu (frankfurter.dev). No dia seguinte a oficial passa por cima.
-- Orçamento fica no banco na moeda da conta. Tela e regras só falam em real: a conversão é feita na leitura e desfeita no envio.
+- Orçamento e lance ficam no banco na moeda da conta. Tela e regras só falam em real: a conversão é feita na leitura e desfeita no envio.
 
 ## De quem é cada coisa
 
@@ -102,12 +102,13 @@ Três modos: desligado, ensaio (monta e mostra, não envia) e ligado. Todo pixel
 | 10 ms de processador por pedido | Visita 1 a 7; aviso de venda média 8; telas 2 a 4 |
 
 - Cada ida ao banco custa perto de 1 ms de processador. `juntas(db, […])` leva vários comandos em uma ida, na ordem, e tudo ou nada. `linhas()` pedidas no mesmo instante vão juntas sozinhas.
-- Acima de 3 milhões de linhas lidas no dia, a tela para de se atualizar sozinha. Venda continua entrando.
+- Acima de 3 milhões de linhas lidas no dia, a tela avisa ao lado do Atualizar. Venda continua entrando.
 - Armadilhas: `WHERE ?1 IS NULL OR id = ?1` ignora o índice; `GROUP BY grupo` varre a tabela (use `+grupo`); `Intl` e `toLocale*` gastam 18 ms ao ligar.
 
 ## Tela
 
 - Arrumação do Resumo: `{computador: […], celular: […]}`, cada item `"id:largura"`, de 2 a 12 colunas. Vazio vale a de fábrica (`DE_FABRICA`, em `telas/resumo.js`). Peça nova entra em `CARTOES` ou `QUADROS`, no mesmo arquivo.
+- **Aviso de venda:** o texto vai cifrado dentro do push (RFC 8291), no formato declarativo que o iPhone (iOS 18.4 ou mais novo) mostra sem acordar o service worker. As chaves de cada aparelho chegam quando ele abre o painel; sem elas, o push vai sem texto e o `sw.js` busca.
 - Aba aberta percebe versão nova e pede para atualizar.
 - `:hover` só dentro de `@media (hover: hover)`, senão gruda depois do toque. Campo com letra menor que 16 px faz o iPhone dar zoom.
 - Não há filtro por hora de propósito: o gasto por hora só existe por campanha, e cortar só as vendas daria lucro errado.

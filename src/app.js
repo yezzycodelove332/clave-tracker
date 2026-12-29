@@ -1,7 +1,7 @@
 // Porta de entrada: o que é público (página e avisos de venda) e o que é do painel (só com a senha).
 import { anotarFalha, criarSenha, criarSessao, lerSenha, podeTentar, senhaCerta, sessaoValida } from './acesso.js';
 import { avisarTeste, avisarVenda } from './avisar.js';
-import { anotarLidas, preparar, salvarAjuste } from './banco.js';
+import { anotarLidas, preparar } from './banco.js';
 import { enviarVenda } from './envio.js';
 import { ErroMeta } from './meta.js';
 import { anotarEvento } from './pagina.js';
@@ -14,8 +14,6 @@ import { receber } from './webhooks.js';
 
 const ROTAS = { ...painel, ...config };
 const LIMITES = { 'POST importar': 2_000_000, 'POST aviso': 100_000 };
-// Não mudam o que aparece nas telas de número.
-const NEUTRAS = new Set(['POST atualizar', 'POST dashboards/previa', 'POST aviso', 'POST testar', 'POST notificacoes', 'POST notificacoes/lidas', 'POST aparelhos']);
 
 const json = (dados, status = 200, extra = {}) => new Response(JSON.stringify(dados), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra },
@@ -113,7 +111,6 @@ async function doPainel(pedido, env, url, agora) {
   const corpo = pedido.method === 'POST' ? await lerJson(pedido, LIMITES[rota] ?? 20_000) : null;
   if (pedido.method === 'POST' && (!corpo || typeof corpo !== 'object')) throw new Recusa('Conteúdo inválido.');
   const dados = await fazer({ db: env.DB, env, url, corpo, agora, p: periodo(url, agora), q: (nome, max = 60) => limpar(url.searchParams.get(nome), max) });
-  if (pedido.method === 'POST' && !NEUTRAS.has(rota)) await salvarAjuste(env.DB, 'mexeu', agora);
   await env.ESPERAR(anotarLidas(env.DB, agora));
   return json(dados);
 }

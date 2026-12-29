@@ -215,7 +215,7 @@ export default {
 
   // ---------- Regras e mudanças na Meta ----------
   async 'GET regras'({ db }) {
-    const r = await todas({ acoes: liberado(db), regras: linhas(db, 'SELECT * FROM regras ORDER BY id'), registros: linhas(db, 'SELECT g.*, r.nome AS regra FROM registros g LEFT JOIN regras r ON r.id = g.regra_id ORDER BY g.id DESC LIMIT 60') });
+    const r = await todas({ acoes: liberado(db), regras: linhas(db, 'SELECT * FROM regras ORDER BY id'), registros: linhas(db, 'SELECT g.*, r.nome AS regra FROM registros g LEFT JOIN regras r ON r.id = g.regra_id WHERE g.regra_id > 0 ORDER BY g.id DESC LIMIT 60') });
     return { ...r, metricas: METRICAS, regras: r.regras.map((x) => ({ ...x, regra: deJson(x.regra, {}) })) };
   },
   'POST regras': async ({ db, corpo, agora }) => {
@@ -233,6 +233,12 @@ export default {
     return { ...r, lidas: Number(r.lidas ?? 0) };
   },
   'GET notificacoes/ultima': async ({ db }) => (await uma(db, 'SELECT * FROM notificacoes ORDER BY id DESC LIMIT 1')) ?? {},
+  // Para o celular: o que ele ainda não mostrou, do mais antigo para o mais novo. Aparelho novo, ou que já mostrou tudo, recebe só o último.
+  'GET notificacoes/novas': async ({ db, q, agora }) => {
+    const depois = Number(q('depois')) || 0;
+    const novas = depois > 0 ? await linhas(db, 'SELECT id, em, tipo, titulo, texto FROM notificacoes WHERE id > ? AND em > ? ORDER BY id DESC LIMIT 8', depois, agora - 864e5) : [];
+    return { lista: novas.length ? novas.reverse() : await linhas(db, 'SELECT id, em, tipo, titulo, texto FROM notificacoes ORDER BY id DESC LIMIT 1') };
+  },
   'GET notificacoes/chave': async ({ env }) => ({ chave: await chavePublica(env) }),
   'POST notificacoes/lidas': async ({ db }) => { await rodar(db, "INSERT INTO ajustes (chave, valor) SELECT 'lidas', CAST(COALESCE(MAX(id), 0) AS TEXT) FROM notificacoes WHERE true ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor"); return { ok: true }; },
   'POST notificacoes': async ({ db, corpo }) => ({ preferencias: await salvarPreferencias(db, corpo) }),

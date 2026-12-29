@@ -162,6 +162,7 @@ test('quem instalou antes: as tabelas ganham os códigos, e a página antiga con
   const { preparar } = await import('../src/banco.js');
   for (const c of ['codigo', 'ic']) await rodar(a.db, 'ALTER TABLE dashboards DROP COLUMN ' + c);
   await semClique(a.db);
+  await rodar(a.db, 'ALTER TABLE aparelhos DROP COLUMN chaves');
   await rodar(a.db, "DELETE FROM ajustes WHERE chave = 'codigo_geral'");
   await rodar(a.db, "UPDATE ajustes SET valor = '4' WHERE chave = 'esquema'");
   await paginasAntigas(a.db, ['loja.com.br', 'bordado']);
@@ -184,14 +185,14 @@ test('cada clique no anúncio que abriu a página é uma visita: recarregar e vo
   const casos = [
     ['chegou pelo anúncio', { fbc: clique('um') }, 1], ['recarregou', { fbc: clique('um') }, 0], ['voltou no dia seguinte, sem clicar', { fbc: clique('um'), agora: AGORA + DIA }, 0],
     ['clicou de novo no mesmo anúncio', { fbc: clique('dois') }, 1], ['o mesmo clique, com o final que a Meta às vezes põe', { fbc: clique('dois', '.AQYBAQIA') }, 0], ['outro clique com o mesmo final', { fbc: clique('tres', '.AQYBAQIA') }, 1],
-    ['outro anúncio, com o clique antigo guardado', { fbc: clique('um'), u: outro }, 1], ['outra pessoa', { fbc: clique('um'), v: 'visitante-02' }, 1],
+    ['outro anúncio, com o clique antigo guardado', { fbc: clique('um'), u: outro }, 1], ['o mesmo clique, aberto em outro navegador', { fbc: clique('um'), v: 'visitante-02' }, 0], ['outra pessoa, outro clique', { fbc: clique('quatro'), v: 'visitante-02' }, 1],
     ['sem o código do clique', { v: 'visitante-03' }, 1], ['sem o código, recarregou', { v: 'visitante-03' }, 0], ['sem o código, outro dia', { v: 'visitante-03', agora: AGORA + DIA }, 1],
-    ['código inventado vale como sem código', { v: 'visitante-04', fbc: 'x' }, 1], ['sem vir de anúncio', { v: 'visitante-05', u: {}, fbc: clique('um') }, 0],
+    ['sem o código, outra pessoa no mesmo dia', { v: 'visitante-06' }, 1], ['código inventado vale como sem código', { v: 'visitante-04', fbc: 'x' }, 1], ['sem vir de anúncio', { v: 'visitante-05', u: {}, fbc: clique('um') }, 0],
   ];
   for (const [nome, extra, quantas] of casos) assert.equal(await visita(extra), quantas, nome);
   await a.chegar('ic', { c, u: UTMS, fbc: clique('novo') });
   assert.equal(await contar(a.db, 'eventos', "tipo = 'ic' AND clique IS NOT NULL"), 0, 'só a visita conta clique');
-  assert.deepEqual([(await resumo(a.db, HOJE, HOJE)).visitas, (await resumo(a.db, HOJE, HOJE)).ic, (await resumo(a.db, '2026-12-25', '2026-12-25')).visitas], [7, 1, 1]);
+  assert.deepEqual([(await resumo(a.db, HOJE, HOJE)).visitas_pagina, (await resumo(a.db, HOJE, HOJE)).ic, (await resumo(a.db, '2026-12-25', '2026-12-25')).visitas_pagina], [8, 1, 1]);
 });
 
 test('quem atualiza no meio do dia: as visitas que já chegaram hoje continuam valendo, uma por pessoa em cada anúncio', async () => {
@@ -202,13 +203,14 @@ test('quem atualiza no meio do dia: as visitas que já chegaram hoje continuam v
   for (const [v, u, agora] of [['visitante-01', UTMS, AGORA], ['visitante-01', UTMS, AGORA + 5000], ['visitante-02', UTMS, AGORA], ['visitante-02', UTMS, AGORA], ['visitante-03', {}, AGORA], ['visitante-01', UTMS, AGORA - 864e5]]) await a.chegar('visita', { c, v, u, agora });
   await a.chegar('ic', { c, u: UTMS });
   await semClique(a.db);
+  await rodar(a.db, 'ALTER TABLE aparelhos DROP COLUMN chaves');
   await rodar(a.db, "UPDATE ajustes SET valor = '5' WHERE chave = 'esquema'");
   await rodar(a.db, "INSERT INTO ajustes (chave, valor) VALUES ('pagina_aberta', ?)", HOJE);
   const { preparar } = await import('../src/banco.js');
   await preparar({ ...a.db });
   assert.deepEqual((await linhas(a.db, 'SELECT visitante, dia, tipo, clique FROM eventos ORDER BY em, id')).map((e) => [e.visitante.slice(-1), e.dia.slice(-2), e.tipo, e.clique]),
     [['1', '23', 'visita', null], ['1', '24', 'visita', '120000000000000003:2026-12-24'], ['2', '24', 'visita', '120000000000000003:2026-12-24'], ['2', '24', 'visita', null], ['3', '24', 'visita', null], ['1', '24', 'ic', null], ['1', '24', 'visita', null]]);
-  assert.deepEqual([(await resumo(a.db, HOJE, HOJE)).visitas, (await resumo(a.db, HOJE, HOJE)).ic], [2, 1]);
+  assert.deepEqual([(await resumo(a.db, HOJE, HOJE)).visitas_pagina, (await resumo(a.db, HOJE, HOJE)).ic], [2, 1]);
 });
 
 test('abrir o painel baixa todos os arquivos de uma vez, sem um esperar pelo outro', () => {

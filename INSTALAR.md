@@ -124,7 +124,7 @@ Números da Cloudflare em dezembro de 2026. A conta do que cabe é nossa.
 
 | Limite por dia | Quanto gasta | Cabem |
 |---|---|---|
-| 100 mil gravações no banco | Visita: 7, ou 12 com pixel. Ida ao checkout: 11. Venda: 26 | Umas 8 mil visitas com pixel, ou 14 mil sem |
+| 100 mil gravações no banco | Visita: 8, ou 13 com pixel. Ida ao checkout: 11. Venda: 26 | Umas 7 mil visitas com pixel, ou 12 mil sem |
 | 100 mil pedidos | Visita: 2. Ida ao checkout e venda: 1 | Umas 45 mil visitas |
 | 5 milhões de leituras no banco | Abrir o dia de hoje: 2 mil. Um mês: 10 mil | Sobra bastante |
 

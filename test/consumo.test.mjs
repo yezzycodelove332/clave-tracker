@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { anotarLidas, linhas, rodar, uma } from '../src/banco.js';
-import { resumo, tabela } from '../src/painel.js';
+import { blocos, resumo, tabela } from '../src/painel.js';
 import { limpeza } from '../src/tarefas.js';
 import { rotina } from '../src/worker.js';
 import { AGORA, ambiente, amostra, CELULAR, codigoDe, conta, contarIdas, gastar, HOJE, novo, objeto, UTMS, wiven } from './apoio.mjs';
@@ -130,12 +130,12 @@ test('dia fechado mostra o mesmo que o dia aberto, e fica depois que as visitas 
     for (const [f, quais] of [[{}, () => true], [{ dash: 'bor' }, (x) => x.c === '11'], [{ dash: 'sem' }, (x) => x.c === '12']]) {
       for (const de of [DE, '2026-12-23', HOJE]) {
         const r = await resumo(db, de, HOJE, f);
-        assert.deepEqual([r.visitas, r.ic], [naMao('visita', quais, de), naMao('ic', quais, de)], `${quando}: ${JSON.stringify(f)} desde ${de}`);
+        assert.deepEqual([r.visitas_pagina, r.ic], [naMao('visita', quais, de), naMao('ic', quais, de)], `${quando}: ${JSON.stringify(f)} desde ${de}`);
       }
     }
     for (const [nivel, id, quais] of [['campanha', '11', (x) => x.c === '11'], ['conjunto', '21', (x) => x.cj === '21'], ['anuncio', '31', (x) => x.ad === '31']]) {
       const l = (await tabela(db, nivel, DE, HOJE)).find((x) => x.id === id);
-      assert.deepEqual([l.visitas, l.ic], [naMao('visita', quais), naMao('ic', quais)], `${quando}: ${nivel}`);
+      assert.deepEqual([l.visitas_pagina, l.ic], [naMao('visita', quais), naMao('ic', quais)], `${quando}: ${nivel}`);
     }
   };
   await conferir('aberto');
@@ -148,11 +148,32 @@ test('dia fechado mostra o mesmo que o dia aberto, e fica depois que as visitas 
   await conferir('sem as visitas antigas');
 });
 
+// Em 26/12/2026 o histórico importado, lido inteiro a cada troca de número, foi 42% do que o plano grátis deixa ler no dia.
+test('quem olha para hoje não lê o histórico importado', async () => {
+  const a = await ambiente();
+  const planos = [];
+  const espia = { ...a.db, prepare: (sql) => { if (/FROM passado x/.test(sql)) planos.push(sql); return a.db.prepare(sql); } };
+  await blocos(espia, HOJE, HOJE);
+  await blocos(espia, HOJE, HOJE, 'uma');
+  assert.equal(planos.length, 2);
+  for (const sql of planos) assert.match((await linhas(a.db, 'EXPLAIN QUERY PLAN ' + sql)).map((x) => x.detail).join(' | '), /SEARCH x USING INDEX passado_ate/);
+});
+
+test('avisos e mudanças das regras ficam dois dias, e o último aviso fica sempre', async () => {
+  const { db } = await ambiente();
+  const [dia, velho] = [864e5, AGORA - 3 * 864e5];
+  for (const em of [velho, AGORA - dia, AGORA]) { await rodar(db, "INSERT INTO notificacoes (em, tipo, titulo, texto) VALUES (?, 'paga', 'x', 'x')", em); await rodar(db, "INSERT INTO registros (em, dia, regra_id, texto) VALUES (?, 'x', 1, 'x')", em); }
+  await limpeza(db, AGORA);
+  assert.deepEqual([(await linhas(db, 'SELECT id FROM notificacoes')).map((x) => x.id), (await linhas(db, 'SELECT id FROM registros')).map((x) => x.id)], [[2, 3], [2, 3]]);
+  await limpeza(db, AGORA + 9 * dia);
+  assert.deepEqual([(await linhas(db, 'SELECT id FROM notificacoes')).map((x) => x.id), (await linhas(db, 'SELECT id FROM registros')).length], [[3], 0], 'sem ele a numeração recomeçaria, e o sino contaria errado');
+});
+
 test('a conta do consumo só pausa a tela, e recomeça quando o limite vira', async () => {
   const a = await ambiente();
   const pulso = async (agora) => (await a.pegar('pulso', { agora })).economia;
   const ler = (n) => linhas({ prepare: () => ({ bind: () => ({ all: async () => ({ results: [], meta: { rows_read: n } }) }) }) }, 'x');
-  await ler(19_000);
+  await ler(4_900);
   await anotarLidas(a.db, AGORA);
   assert.equal((await linhas(a.db, "SELECT * FROM ajustes WHERE chave LIKE 'lidas:%'")).length, 0, 'pouca coisa: nem anota');
   await ler(2_900_000);

@@ -151,7 +151,11 @@ const MUDANCAS = [INICIO,
   ['ALTER TABLE eventos ADD COLUMN clique TEXT', `UPDATE eventos SET clique = COALESCE(anuncio_id, campanha_id) || ':' || dia WHERE tipo = 'visita' AND campanha_id IS NOT NULL
       AND dia >= COALESCE((SELECT valor FROM ajustes WHERE chave = 'pagina_aberta'), '') AND NOT EXISTS (SELECT 1 FROM eventos x WHERE x.visitante = eventos.visitante AND x.tipo = 'visita'
         AND x.dia = eventos.dia AND x.anuncio_id IS eventos.anuncio_id AND (x.em < eventos.em OR (x.em = eventos.em AND x.id < eventos.id)))`,
-    'DROP INDEX eventos_dia', 'CREATE INDEX eventos_dia ON eventos (dia, tipo, campanha_id, conjunto_id, anuncio_id, visitante, clique)']];
+    'DROP INDEX eventos_dia', 'CREATE INDEX eventos_dia ON eventos (dia, tipo, campanha_id, conjunto_id, anuncio_id, visitante, clique)'],
+  // Para achar, sem ler a tabela toda, se o clique já abriu a página em outro navegador.
+  ['CREATE INDEX eventos_clique ON eventos (clique) WHERE clique IS NOT NULL'],
+  // chaves: as duas que o aparelho dá para trancar o texto do aviso. Vazio, o aviso vai sem texto e o aparelho busca aqui.
+  ['ALTER TABLE aparelhos ADD COLUMN chaves TEXT']];
 
 const prontos = new WeakSet();
 export async function preparar(db, denovo = MUDANCAS.length) {
@@ -215,7 +219,7 @@ export const salvarAjuste = (db, chave, valor) => juntas(db, [porAjuste(db, chav
 // O limite vira à meia-noite de Londres. Anota de tanto em tanto, para a própria conta não gastar.
 const diaDoLimite = (agora) => 'lidas:' + new Date(agora).toISOString().slice(0, 10);
 export async function anotarLidas(db, agora) {
-  if (lidas.n < 20_000) return;
+  if (lidas.n < 5_000) return; // a Cloudflare troca de máquina sem avisar, e o que não foi anotado some da conta
   const n = lidas.n;
   lidas.n = 0;
   await db.batch([consulta(db, "DELETE FROM ajustes WHERE chave LIKE 'lidas:%' AND chave <> ?", diaDoLimite(agora)),

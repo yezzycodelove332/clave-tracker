@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { webcrypto } from 'node:crypto';
+import { createDecipheriv, createECDH, hkdfSync, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -8,6 +8,7 @@ import { abrir, trancar } from '../src/cofre.js';
 import { conferirRegra, janela, novoValor, rodarRegras, venceu } from '../src/regras.js';
 import { relatorioDoDia } from '../src/avisar.js';
 import { puxarObjetos } from '../src/meta.js';
+import { agir } from '../src/agir.js';
 import { emDinheiro } from '../src/texto.js';
 import { AGORA, ambiente, conta, contar, gastar, HOJE, objeto, TOKEN, UTMS, wiven } from './apoio.mjs';
 
@@ -38,7 +39,7 @@ async function cenario(m = meta()) {
   return { ...a, m, w };
 }
 
-test('mudança na Meta: trancada até você destrancar, e com trava de valor', async () => {
+test('mudança na Meta: trancada até você destrancar, e sem aceitar valor que não existe', async () => {
   const c = await cenario();
   const pausar = () => c.post('objeto', { id: '880002', tipo: 'pausar' });
   assert.equal((await pausar()).status, 403);
@@ -52,7 +53,7 @@ test('mudança na Meta: trancada até você destrancar, e com trava de valor', a
   assert.equal(r.texto, 'Orçamento de R$ 200,00 para R$ 250,00');
   assert.deepEqual(c.m.pedidos[1].corpo, { daily_budget: '25000' });
   const antes = c.m.pedidos.length;
-  for (const ruim of [{ id: '880002', tipo: 'orcamento', reais: 125001 }, { id: '880002', tipo: 'orcamento', reais: 50 }, { id: '880002', tipo: 'orcamento', reais: 'abc' }, { id: '770002', tipo: 'orcamento', reais: 5000 }, { id: 'nada', tipo: 'pausar' }, { id: '880002', tipo: 'apagar' }]) {
+  for (const ruim of [{ id: '880002', tipo: 'orcamento', reais: 50 }, { id: '880002', tipo: 'orcamento', reais: 'abc' }, { id: '770002', tipo: 'orcamento', reais: 5000 }, { id: 'nada', tipo: 'pausar' }, { id: '880002', tipo: 'apagar' }]) {
     assert.ok([400, 404].includes((await c.post('objeto', ruim)).status), JSON.stringify(ruim));
   }
   assert.equal(c.m.pedidos.length, antes);
@@ -104,8 +105,13 @@ test('conta em dólar: orçamento e lance aparecem e são digitados em real, e a
   await c.mandar('objeto', { id: '990002', tipo: 'lance', reais: 3000 });
   assert.deepEqual(c.m.pedidos.at(-1).corpo, { bid_amount: '528' });
 
+  await c.mandar('objeto', { id: '990001', tipo: 'orcamento', reais: 200000 });
+  assert.deepEqual(c.m.pedidos.at(-1).corpo, { daily_budget: '35224' }, 'à mão não há limite: vale o que você digitou');
+  await c.mandar('objeto', { id: '990002', tipo: 'lance', reais: 30000 });
+  assert.deepEqual(c.m.pedidos.at(-1).corpo, { bid_amount: '5284' });
+
   const n = c.m.pedidos.length;
-  assert.match((await (await c.post('objeto', { id: '990001', tipo: 'orcamento', reais: 76000 })).json()).erro, /5 vezes o valor atual \(R\$ 750,05\)/);
+  await assert.rejects(agir(c.env, { id: '990001', tipo: 'orcamento', reais: 99999999 }, AGORA, 7), /no máximo 5 vezes o valor atual/, 'a regra automática continua com a trava');
   assert.match((await (await c.post('objeto', { id: '990001', tipo: 'orcamento', valor: 3000 })).json()).erro, /Recarregue a página/, 'tela aberta antes desta mudança mandava em dólar');
   assert.equal(c.m.pedidos.length, n);
 });
@@ -147,6 +153,7 @@ test('ligar anúncio de campanha parada: mostra que ele segue parado', async () 
   assert.ok(primeira < 0, 'a conta fica marcada para ser lida de novo');
   await c.mandar('objeto', { id: '880003', tipo: 'ligar' });
   assert.ok(await marca() < primeira, 'cada mudança deixa a sua marca, mesmo no mesmo instante');
+  assert.equal(await contar(c.db, 'registros'), 0, 'e nada do que se muda à mão fica guardado');
 });
 
 test('mudança recusada pela Meta: o painel não finge que mudou', async () => {
@@ -154,7 +161,7 @@ test('mudança recusada pela Meta: o painel não finge que mudou', async () => {
   await c.mandar('acoes', { ligar: true });
   assert.equal((await c.post('objeto', { id: '880002', tipo: 'pausar' })).status, 502);
   assert.equal((await uma(c.db, "SELECT situacao FROM objetos WHERE id = '880002'")).situacao, 'ACTIVE');
-  assert.deepEqual(await linhas(c.db, 'SELECT regra_id, certo FROM registros'), [{ regra_id: 0, certo: 0 }]);
+  assert.equal(await contar(c.db, 'registros'), 0, 'o que se muda à mão não fica guardado');
 });
 
 test('regra só de aviso escreve o que faria e não muda nada', async () => {
@@ -262,7 +269,7 @@ test('aviso no celular: com o painel na sua frente quem toca é ele, e o aviso a
     const [ouvintes, mostrados, recados] = [{}, [], []];
     const self = { addEventListener: (e, f) => { ouvintes[e] = f; }, skipWaiting() {}, registration: { showNotification: async (titulo, o) => { mostrados.push([titulo, o.silent]); } },
       clients: { claim() {}, matchAll: async () => telas.map((visibilityState) => ({ visibilityState, postMessage: (m) => recados.push(m) })) } };
-    runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), { self, fetch: async () => ({ ok: true, json: async () => ultima }) });
+    runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), { self, AbortSignal, Response, caches: { open: async () => ({ match: async () => undefined, put: async () => {} }) }, fetch: async () => ({ ok: true, json: async () => ({ lista: [ultima] }) }) });
     let fim;
     ouvintes.push({ waitUntil: (p) => { fim = p; } });
     await fim;
@@ -274,6 +281,45 @@ test('aviso no celular: com o painel na sua frente quem toca é ele, e o aviso a
   assert.deepEqual(await receber(paga, []), [[[paga.titulo, false]], []]);
   assert.deepEqual(await receber({ ...paga, tipo: 'teste' }, ['visible']), [[[paga.titulo, true]], [{ paga: 123 }]], 'o teste toca igual a uma venda');
   assert.deepEqual(await receber({ ...paga, tipo: 'venda' }, ['visible']), [[[paga.titulo, false]], []], 'Pix gerado e reembolso não tocam dinheiro');
+});
+
+test('celular sem sinal: quando a Apple entrega tudo junto, cada venda aparece uma vez, e nenhuma some', async () => {
+  const a = await ambiente();
+  const w = await a.webhook('wiven');
+  let n = 0;
+  const vender = (amount) => { n++; return a.pedir('POST', w.caminho, { corpo: wiven('TRANSACTION_PAID', {}, { id: 'j' + n, status: 'COMPLETED', amount, commissionAmount: amount }), agora: AGORA + n * 1000 }); };
+  const [ouvintes, mostrados, caixa] = [{}, new Map(), new Map()];
+  let semRede = false;
+  const self = { addEventListener: (e, f) => { ouvintes[e] = f; }, skipWaiting() {}, clients: { claim() {}, matchAll: async () => [] },
+    registration: { showNotification: async (titulo, o) => { mostrados.set(o.tag ?? 'simples', [(mostrados.get(o.tag ?? 'simples')?.[0] ?? 0) + 1, o.body]); } } };
+  runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), { self, AbortSignal, Response,
+    caches: { open: async () => ({ match: async (k) => caixa.get(k)?.clone(), put: async (k, v) => { caixa.set(k, v); } }) },
+    fetch: async (url) => { if (semRede) throw new Error('sem rede'); return a.get(url.replace('/api/', ''), { agora: AGORA + 60e3 }); } });
+  const chegar = async () => { let fim; ouvintes.push({ waitUntil: (p) => { fim = p; } }); await fim; };
+  const vistos = () => [...mostrados.values()].map(([, corpo]) => corpo);
+  await vender(10); await vender(20);
+  await chegar();
+  assert.deepEqual(vistos(), ['Valor: R$ 20,00'], 'aparelho novo não recebe o que já passou');
+  await vender(30); await vender(40); await vender(50);
+  await chegar();
+  assert.deepEqual(vistos(), ['Valor: R$ 20,00', 'Valor: R$ 30,00', 'Valor: R$ 40,00', 'Valor: R$ 50,00'], 'as três que ficaram presas, na ordem');
+  await chegar(); await chegar();
+  assert.equal(mostrados.size, 4, 'as outras entregas não inventam venda');
+  semRede = true; await vender(60); await chegar();
+  assert.deepEqual(mostrados.get('simples'), [1, 'Toque para abrir.']);
+  semRede = false; await vender(70); await chegar();
+  assert.deepEqual(vistos().slice(-2), ['Valor: R$ 60,00', 'Valor: R$ 70,00'], 'a que chegou sem rede aparece na próxima');
+});
+
+test('Apple fora do ar por um instante: tenta mais uma vez, e só uma', async () => {
+  for (const [respostas, vezes] of [[[503, 201], 2], [[0, 201], 2], [[503, 503, 201], 2], [[201], 1], [[400], 1]]) {
+    let n = 0;
+    const a = await ambiente({ BUSCAR: async (url) => { if (!url.includes('push.apple')) return { ok: true, status: 200, json: async () => ({}) }; const s = respostas[n++]; if (!s) throw new Error('caiu'); return { ok: s < 300, status: s }; } });
+    await a.pegar('notificacoes/chave');
+    await a.mandar('aparelhos', { endereco: 'https://web.push.apple.com/abc', nome: 'iPhone' });
+    await a.mandar('notificacoes/teste', {});
+    assert.deepEqual([n, await contar(a.db, 'aparelhos')], [vezes, 1], respostas.join());
+  }
 });
 
 test('avisos: respeitam as escolhas, e o celular recebe um aviso assinado e sem conteúdo', async () => {
@@ -294,13 +340,72 @@ test('avisos: respeitam as escolhas, e o celular recebe um aviso assinado e sem 
   const { chave } = await c.pegar('notificacoes/chave');
   await c.mandar('notificacoes/teste', {});
   const envio = m.pedidos.at(-1);
-  assert.deepEqual([envio.url, envio.corpo, envio.cabecalhos.TTL], ['https://fcm.googleapis.com/fcm/send/abc', null, '3600']);
+  assert.deepEqual([envio.url, envio.corpo, envio.cabecalhos.TTL], ['https://fcm.googleapis.com/fcm/send/abc', null, '86400']);
   const [, jwt, k] = /^vapid t=(.+), k=(.+)$/.exec(envio.cabecalhos.Authorization);
   assert.equal(k, chave);
   const [h, p, s] = jwt.split('.');
   const pub = await webcrypto.subtle.importKey('raw', Buffer.from(chave, 'base64url'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
   assert.ok(await webcrypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, Buffer.from(s, 'base64url'), Buffer.from(`${h}.${p}`)));
   assert.equal(JSON.parse(Buffer.from(p, 'base64url')).aud, 'https://fcm.googleapis.com');
+});
+
+// Abre o aviso como o celular abre, com outra biblioteca (node:crypto), para não provar o código com ele mesmo.
+const b64 = (t) => Buffer.from(t, 'base64url');
+function destrancar(corpo, privada, publica, auth) {
+  const c = Buffer.from(corpo);
+  const [sal, dele] = [c.subarray(0, 16), c.subarray(21, 86)];
+  const e = createECDH('prime256v1'); e.setPrivateKey(b64(privada));
+  const hkdf = (m, s, i, n) => Buffer.from(hkdfSync('sha256', m, s, i, n));
+  const m = hkdf(e.computeSecret(dele), b64(auth), Buffer.concat([Buffer.from('WebPush: info\0'), b64(publica), dele]), 32);
+  const d = createDecipheriv('aes-128-gcm', hkdf(m, sal, 'Content-Encoding: aes128gcm\0', 16), hkdf(m, sal, 'Content-Encoding: nonce\0', 12));
+  d.setAuthTag(c.subarray(-16));
+  const aberto = Buffer.concat([d.update(c.subarray(86, -16)), d.final()]);
+  assert.equal(aberto.at(-1), 2);
+  return aberto.subarray(0, -1).toString();
+}
+
+test('o texto vai trancado dentro do aviso, no formato que o iPhone mostra sozinho', async () => {
+  // O exemplo oficial da RFC 8291 prova que quem abre, aqui no teste, abre certo.
+  const rfc = { privada: 'q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94', publica: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' };
+  assert.equal(destrancar(b64('DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN'), rfc.privada, rfc.publica, rfc.auth), 'When I grow up, I want to be a watermelon');
+
+  const enviados = [];
+  const a = await ambiente({ BUSCAR: async (url, o = {}) => { if (url.includes('push.apple')) enviados.push(o); return { ok: true, status: 201, json: async () => ({}) }; } });
+  await a.pegar('notificacoes/chave');
+  const endereco = 'https://web.push.apple.com/abc';
+  const chaves = { p256dh: rfc.publica, auth: rfc.auth };
+  const testar = async () => { await a.mandar('notificacoes/teste', {}); return enviados.at(-1); };
+  const guardadas = async () => (await linhas(a.db, 'SELECT chaves FROM aparelhos')).map((x) => x.chaves && JSON.parse(x.chaves));
+
+  await a.mandar('aparelhos', { renovar: true, endereco, chaves });
+  assert.deepEqual(await guardadas(), [], 'aparelho tirado da lista não volta sozinho');
+  await a.mandar('aparelhos', { endereco, nome: 'iPhone' });
+  assert.equal((await testar()).body, undefined, 'sem as chaves, vai sem texto, como antes');
+  for (const ruim of [null, {}, { p256dh: 'x', auth: 'y' }]) await a.mandar('aparelhos', { renovar: true, endereco, chaves: ruim });
+  assert.deepEqual(await guardadas(), [null]);
+  await a.mandar('aparelhos', { renovar: true, endereco, chaves });
+  await a.mandar('aparelhos', { endereco, nome: 'iPhone' });
+  assert.deepEqual(await guardadas(), [chaves], 'cadastrar de novo sem as chaves não apaga as que tinha');
+
+  const { body, headers } = await testar();
+  assert.equal(headers['Content-Encoding'], 'aes128gcm');
+  assert.ok(!Buffer.from(body).includes('Venda'), 'quem entrega não lê');
+  const aviso = JSON.parse(destrancar(body, rfc.privada, rfc.publica, rfc.auth));
+  const n = await a.pegar('notificacoes/ultima');
+  assert.equal(aviso.web_push, 8030);
+  assert.deepEqual([aviso.notification.title, aviso.notification.body, aviso.notification.tag, aviso.notification.navigate, aviso.notification.data], [n.titulo, n.texto, 'aviso-' + n.id, 'https://clave.test/', { id: n.id, tipo: 'teste', em: n.em }]);
+  assert.equal(aviso.mutable, undefined, 'o iPhone não espera o painel acordar');
+  assert.ok(!('chaves' in (await a.pegar('notificacoes')).aparelhos[0]));
+
+  await rodar(a.db, "UPDATE aparelhos SET chaves = ?", JSON.stringify({ p256dh: 'A'.repeat(87), auth: rfc.auth }));
+  assert.equal((await testar()).body, undefined, 'chave estragada: o aviso sai assim mesmo');
+
+  // Nos outros celulares quem mostra é o sw.js, com o texto que veio dentro e sem usar a rede.
+  const [ouvintes, mostrados] = [{}, []];
+  runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), { AbortSignal, Response, caches: { open: async () => ({ match: async () => undefined, put: async () => {} }) }, fetch: async () => { throw new Error('sem rede'); },
+    self: { addEventListener: (e, f) => { ouvintes[e] = f; }, clients: { matchAll: async () => [] }, registration: { showNotification: async (t, o) => { mostrados.push([t, o.body, o.tag]); } } } });
+  let fim; ouvintes.push({ data: { json: () => aviso }, waitUntil: (p) => { fim = p; } }); await fim;
+  assert.deepEqual(mostrados, [[n.titulo, n.texto, 'aviso-' + n.id]]);
 });
 
 test('aparelho que desligou os avisos sai da lista sozinho', async () => {

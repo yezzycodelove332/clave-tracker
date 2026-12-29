@@ -33,7 +33,8 @@ export async function agir(env, { id, tipo, reais, original }, agora, regra = 0)
     if (!cambio) throw new Recusa(`Ainda não tenho a cotação de ${o.moeda} para converter. Tente de novo em alguns minutos.`);
     const valor = volta ? naConta(original, 1, o.moeda) : naConta(reais, cambio, o.moeda);
     if (!(valor >= 100)) throw new Recusa('Valor baixo demais.');
-    if (!volta && valor > antes * 5) throw new Recusa(`Trava de segurança: de uma vez só, no máximo 5 vezes o valor atual (${emDinheiro(antes * 5 * cambio)}).`);
+    // Só para a regra automática. O que você digita vale como está.
+    if (regra && valor > antes * 5) throw new Recusa(`Trava de segurança: uma regra muda de uma vez, no máximo 5 vezes o valor atual (${emDinheiro(antes * 5 * cambio)}).`);
     novo = { [tipo]: valor };
     naTela = { [tipo]: Math.round(valor * cambio), [tipo + '_original']: valor };
     campos = { [tipo === 'orcamento' ? 'daily_budget' : 'bid_amount']: String(valor / escala(o.moeda)) };
@@ -46,7 +47,7 @@ export async function agir(env, { id, tipo, reais, original }, agora, regra = 0)
     const corpo = await r.json().catch(() => ({}));
     if (!r.ok || corpo.error || !corpo.success) falhou(corpo.error ?? {}, r.status);
   } catch (e) {
-    await anotar(db, agora, regra, o, `Não consegui: ${texto[0].toLowerCase() + texto.slice(1)}. ${e.message}`, false);
+    if (regra) await anotar(db, agora, regra, o, `Não consegui: ${texto[0].toLowerCase() + texto.slice(1)}. ${e.message}`, false);
     throw e;
   }
   // Pergunta à Meta como ficou: um anúncio ligado pode seguir parado porque a campanha dele está parada.
@@ -54,6 +55,6 @@ export async function agir(env, { id, tipo, reais, original }, agora, regra = 0)
   if (real?.effective_status) Object.assign(novo, { ligado: Number(real.status === 'ACTIVE'), situacao: real.effective_status });
   // Relê a conta logo, para o que está dentro dela também aparecer certo. A marca é negativa e nunca se repete: é assim que a leitura que já estava no meio percebe que ficou velha.
   await juntas(db, [consulta(db, `UPDATE objetos SET ${Object.keys(novo).map((c) => c + ' = ?').join(', ')} WHERE id = ?`, ...Object.values(novo), o.id), consulta(db, 'UPDATE contas SET objetos_em = MIN(?1, COALESCE(objetos_em, 0) - 1) WHERE id = ?2', -agora, o.conta_id)]);
-  await anotar(db, agora, regra, o, texto);
+  if (regra) await anotar(db, agora, regra, o, texto); // é por aqui que a regra respeita o limite do dia; o que você muda à mão não fica guardado
   return { id: o.id, nome: o.nome, texto, ...novo, ...naTela };
 }
