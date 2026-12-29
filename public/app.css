@@ -155,7 +155,7 @@ details > .campo { margin-top: 10px; }
 .casca { --fino: 60px; --largo: 226px; display: grid; grid-template-columns: var(--fino) minmax(0, 1fr); min-height: 100dvh; transition: grid-template-columns .32s var(--suave); }
 .lateral { position: sticky; top: 0; z-index: 8; width: var(--fino); height: 100dvh; padding: 16px 10px 12px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; border-right: var(--borda); background: linear-gradient(170deg, #22153f, #0f0c18 36%); transition: width .3s var(--suave) .12s, box-shadow .3s .12s; }
 .lateral-topo { display: flex; align-items: center; justify-content: space-between; width: calc(var(--largo) - 21px); padding-left: 7px; }
-.logo { display: flex; align-items: center; gap: 11px; min-height: 28px; } .logo::before { content: ""; flex: none; width: 26px; height: 26px; background: url("icone.svg") center / contain no-repeat; }
+.logo { display: flex; align-items: center; gap: 11px; min-height: 28px; } .logo::before { content: ""; flex: none; width: 30px; height: 26px; margin: 0 -2px; background: url("marca.webp") center / contain no-repeat; }
 .logo img { display: block; }
 .fixar { width: 34px; height: 34px; display: grid; place-items: center; padding: 0; background: none; border: 0; border-radius: 99px; color: var(--fraco); }
 .fixar::before { content: ""; width: 15px; height: 15px; border: 1.6px solid currentColor; border-radius: 99px; background: radial-gradient(circle, currentColor 0 3.4px, transparent 4px) center / 0 0 no-repeat; transition: background-size .2s; }
@@ -646,11 +646,15 @@ main.entra .barras i { transform-origin: left; animation: estica .7s .12s var(--
   .vendas td:nth-child(5) { grid-column: span 2; } .vendas .ligacao b { white-space: normal; } .vendas .com-selo { font-weight: 500; }
 
   /* Intro do app: o anel se fecha, a linha sobe e o nome aparece */
-  .intro { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 26px; background: radial-gradient(circle at 50% 44%, #4a1d8a, #2a1747 28%, var(--painel) 62%); transition: opacity .4s, transform .5s var(--suave); }
-  .intro svg { width: 124px; height: 124px; overflow: visible; fill: none; stroke: url(#tinta-intro); stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 26px rgb(192 80 255 / .55)); }
-  .intro .anel { stroke-width: 6; stroke-dasharray: 1; transform: rotate(-90deg); transform-origin: center; animation: traca .75s var(--suave) backwards; } .intro .subida { stroke: #fff; stroke-width: 8; stroke-dasharray: 1; animation: traca .5s .38s var(--suave) backwards; }
+  .intro { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 26px; background: radial-gradient(circle at 50% 44%, #07030f, #0d0718 30%, var(--painel) 78%); transition: opacity .4s, transform .5s var(--suave); }
+  .intro svg { width: 176px; height: 131px; overflow: visible; filter: drop-shadow(0 0 24px rgb(160 60 255 / .5)); }
+  /* A letra se desenha de ponta a ponta e a seta atravessa logo depois */
+  .intro .anel { fill: none; stroke: #fff; stroke-width: 330; stroke-dasharray: 1; transform: scaleY(-1); transform-origin: 395px 317px; animation: traca .8s var(--suave) backwards; }
+  .intro .subida { animation: atravessa .5s .42s var(--suave) backwards; }
   .intro img { width: 196px; height: auto; animation: entra .5s .62s var(--suave) backwards; }
+  .intro.espera * { animation-play-state: paused; }
   .intro.saindo { opacity: 0; transform: scale(1.08); pointer-events: none; }
 }
+@keyframes atravessa { from { opacity: 0; transform: translate(-300px, 190px) scale(.8); } 45% { opacity: 1; } }
 @keyframes traca { from { stroke-dashoffset: 1; opacity: 0; } 20% { opacity: 1; } to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, *::backdrop { transition: none !important; animation: none !important; } }

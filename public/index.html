@@ -8,8 +8,9 @@
 <meta name="theme-color" content="#1a1625" media="(max-width: 760px)">
 <meta name="theme-color" content="#09070e">
 <title>Clave Tracker</title>
-<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="icon" href="icone-aba.png" type="image/png">
 <link rel="apple-touch-icon" href="icone-192.png">
+<link rel="preload" href="marca.webp" as="image">
 <link rel="manifest" href="app.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,8 +39,10 @@
 </head>
 <body>
 <div id="intro" class="intro" hidden aria-hidden="true">
-  <svg viewBox="0 0 120 120"><defs><linearGradient id="tinta-intro" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f08bff"/><stop offset=".5" stop-color="#9a1bff"/><stop offset="1" stop-color="#e45cff"/></linearGradient></defs>
-    <circle class="anel" cx="60" cy="60" r="52" pathLength="1"/><path class="subida" d="M34 75 51 56l13 11 23-26" pathLength="1"/></svg>
+  <svg viewBox="0 0 855 635"><defs>
+    <mask id="intro-letra" maskUnits="userSpaceOnUse" x="0" y="0" width="855" height="635"><circle class="anel" cx="395" cy="317" r="250" pathLength="1"/><polygon points="6 543 75 457 219 357 540 207 718 160 850 145 640 385 630 305 370 365 240 395 235 384 162 421 93 470 10 545" fill="#000"/></mask>
+    <mask id="intro-seta" maskUnits="userSpaceOnUse" x="0" y="0" width="855" height="635"><polygon points="6 543 75 457 219 357 540 207 718 160 850 145 640 385 630 305 370 365 240 395 235 384 162 421 93 470 10 545" fill="#fff" stroke="#fff" stroke-width="3"/></mask></defs>
+    <image href="marca.webp" width="855" height="635" mask="url(#intro-letra)"/><g class="subida"><image href="marca.webp" width="855" height="635" mask="url(#intro-seta)"/></g></svg>
   <img src="nome.webp" alt="" width="196" height="32">
 </div>
 <script src="intro.js"></script>

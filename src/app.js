@@ -50,7 +50,7 @@ async function evento(pedido, env, agora) {
   const deFora = { 'access-control-allow-origin': '*' }; // a página de vendas mora em outro endereço
   if (pedido.method !== 'POST') return new Response(null, { status: 405, headers: deFora });
   const { status, corpo } = await anotarEvento(env, await lerJson(pedido, 6000), {
-    origemDoPedido: pedido.headers.get('origin'), navegador: pedido.headers.get('user-agent'), ip: pedido.headers.get('cf-connecting-ip'), pais: pedido.cf?.country }, agora);
+    origemDoPedido: pedido.headers.get('origin'), navegador: pedido.headers.get('user-agent'), ip: pedido.headers.get('cf-connecting-ip'), pais: pedido.cf?.country, rede: pedido.cf?.asn }, agora);
   return corpo ? json(corpo, status, deFora) : new Response(null, { status, headers: deFora });
 }
 

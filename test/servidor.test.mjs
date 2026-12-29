@@ -7,6 +7,7 @@ import { ligar } from '../local.mjs';
 import config from '../src/rotas-config.js';
 import painel from '../src/rotas-painel.js';
 import { linhas, preparar, rodar, uma } from '../src/banco.js';
+import { anotarEvento } from '../src/pagina.js';
 import { AGORA, ambiente, antiga, CELULAR, codigoDe, conta, contar, gastar, HOJE, objeto, TOKEN, UTMS, wiven } from './apoio.mjs';
 
 const evento = (extra = {}) => ({ id: 'evento-0001', v: 'visitante-01', t: 'ic', p: '/', o: 'OFERTA1', b: 'Adquirir', m: 1,
@@ -28,6 +29,13 @@ test('visita: só entra com um código nosso, uma vez, e robô não conta', asyn
   for (const origin of ['null', '', 'nada']) assert.equal((await mandar(evento({ id: 'evento-0009', c }), { origin })).status, 403, 'pedido sem endereço: ' + origin);
   for (const origin of ['http://localhost:3000', 'http://127.0.0.1:5500', 'http://192.168.0.7', 'http://[::1]:80']) assert.equal((await mandar(evento({ id: 'evento-0008', c }), { origin })).status, 403, 'página aberta no computador de quem a monta: ' + origin);
   assert.equal((await mandar(evento({ id: 'evento-0004', c }), { 'user-agent': 'facebookexternalhit/1.1' })).status, 204);
+  for (const t of ['visita', 'ic']) for (const ip of ['2a03:2880:11ff:8::', '2A03:2887:ff00::1']) assert.equal((await mandar(evento({ id: 'robo-da-meta-' + t, t, c }), { 'cf-connecting-ip': ip })).status, 204, 'robô da Meta: ' + ip);
+  const deRede = (id, rede, ip) => anotarEvento(a.env, evento({ id, c }), { origemDoPedido: 'https://loja.test', navegador: CELULAR, ip, rede }, Date.now());
+  await deRede('robo-da-meta-2', 32934, '31.13.127.1');
+  assert.equal(await contar(a.db, 'eventos'), 1, 'nada da rede da Meta entra');
+  await deRede('gente-0001', 28573, '2804:14d:7e2::1');
+  assert.equal(await contar(a.db, 'eventos'), 2, 'quem vem de operadora entra');
+  await a.db.prepare("DELETE FROM eventos WHERE id = 'gente-0001'").run();
   assert.equal((await a.pedir('GET', '/e')).status, 405);
   for (const ruim of [evento({ t: 'compra' }), evento({ id: 'x' }), evento({ v: '<b>' }), evento({ id: ['evento-0001'] }), evento({ v: { a: 1 } }), evento({ t: ['ic'] }), 'texto solto', '[]', 'null']) assert.equal((await mandar(ruim)).status, 400);
   assert.equal((await mandar(evento({ id: 'evento-0005', p: 'x'.repeat(7000) }))).status, 413);

@@ -8,14 +8,17 @@ import { diaDe } from './tempo.js';
 import { limpar, origem } from './utm.js';
 
 const ROBO = /bot|crawl|spider|slurp|facebookexternalhit|headless|preview|lighthouse/i;
+// A Meta abre a página de cada anúncio, para revisar, com navegador igual ao de gente, e aperta os botões. O que entrega é a rede: sai sempre da dela.
+const REDES_DA_META = new Set([32934, 54115, 63293]);
+const daMeta = (rede, ip) => REDES_DA_META.has(rede) || /^2a03:288[0-7]:/i.test(ip ?? '');
 const codigoCerto = (v, menos = 8, mais = 64) => typeof v === 'string' && v.length >= menos && v.length <= mais && /^[\w-]+$/.test(v);
 const TIPOS = new Map([['visita', 'PageView'], ['viu', 'ViewContent'], ['ic', 'InitiateCheckout']]);
 const EM_CASA = /^(localhost|[\d.]+|\[.*\])$/; // a página aberta no computador de quem a monta: só conta no teste
 
 // Devolve { status, corpo }. O navegador da pessoa nunca vê erro nem detalhe.
-export async function anotarEvento(env, c, { origemDoPedido, navegador, ip, pais }, agora) {
+export async function anotarEvento(env, c, { origemDoPedido, navegador, ip, pais, rede }, agora) {
   const nada = { status: 204 };
-  if (ROBO.test(navegador ?? '') && !c?.k) return nada;
+  if ((ROBO.test(navegador ?? '') || daMeta(rede, ip)) && !c?.k) return nada;
   const db = env.DB;
   let site = null;
   try { site = new URL(origemDoPedido ?? '').hostname; } catch { /* sem origem */ }

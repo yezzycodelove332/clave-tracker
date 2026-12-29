@@ -29,6 +29,12 @@
   try { vista = sessionStorage.getItem('clave_intro') === '1'; sessionStorage.setItem('clave_intro', '1'); } catch (e) { /* sem memória no navegador: sem intro */ }
   if (vista || !matchMedia('(max-width: 760px)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches || location.search.indexOf('state=') !== -1) { saiu = true; caixa.remove(); return; }
   caixa.hidden = false;
+  // O desenho só começa com a marca já baixada; na internet ruim, não espera mais que meio segundo.
+  caixa.classList.add('espera');
+  var marca = new Image();
+  marca.onload = function () { caixa.classList.remove('espera'); };
+  marca.src = 'marca.webp';
+  setTimeout(marca.onload, 500);
   caixa.addEventListener('pointerdown', function () { minimo = 0; terminar(); });
   setTimeout(sair, 8000); // nunca prende você nela
 })();
